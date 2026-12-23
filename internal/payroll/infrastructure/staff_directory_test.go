@@ -60,9 +60,9 @@ func TestMemberStaffDirectory_ReadsProfilesLeavesAndUsersOfTheSchool(t *testing.
 				t.Errorf("leaves asked with %v", req)
 			}
 			answerData(w, map[string]any{"leaves": []map[string]string{{"staff_id": "st-1", "leave_type": "UNPAID", "start_date": "2026-09-02", "end_date": "2026-09-04"}}})
-		case "/staff/by-user/u-1":
+		case "/staff/payroll-by-user/u-1":
 			answerData(w, map[string]string{"staff_id": "st-1", "role": "TEACHER", "name": "Ann Lee"})
-		case "/staff/by-user/u-none":
+		case "/staff/payroll-by-user/u-none":
 			answerData(w, map[string]string{"staff_id": "", "role": "", "name": ""})
 		default:
 			http.NotFound(w, r)

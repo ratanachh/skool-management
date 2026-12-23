@@ -19,8 +19,9 @@ type StaffDirectory interface {
 	// ApprovedLeaves returns the APPROVED leaves of leaveType of the school's staff among staffIDs
 	// (not empty) that overlap from..to.
 	ApprovedLeaves(ctx context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType string) ([]domain.StaffLeave, error)
-	// StaffIDByUser returns the staff ID of the school's employed staff member linked to the platform
-	// user userID, or "" when there is none.
+	// StaffIDByUser returns the staff ID of the school's staff member linked to the platform user
+	// userID, whatever their status (a TERMINATED one still reads their own payslips), or "" when
+	// there is none.
 	StaffIDByUser(ctx context.Context, schoolID string, userID string) (string, error)
 }
 

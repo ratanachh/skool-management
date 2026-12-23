@@ -729,6 +729,77 @@ const docTemplatemember = `{
                 }
             }
         },
+        "/internal/staff/payroll-by-user/{userId}": {
+            "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Returns the ID of the staff member of the token's school linked to the user, whatever their status\n(TERMINATED included), or an empty staff_id when the user has no staff row there. The school comes\nfrom the service token. Only payroll-service may call it. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Resolve a platform user to their staff ID for payroll, any status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform user ID (from a verified user token)",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.PayrollStaffByUserResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/staff/payroll-profiles": {
             "post": {
                 "security": [
@@ -3728,6 +3799,14 @@ const docTemplatemember = `{
                     "items": {
                         "$ref": "#/definitions/domain.PayrollProfile"
                     }
+                }
+            }
+        },
+        "handler.PayrollStaffByUserResponse": {
+            "type": "object",
+            "properties": {
+                "staff_id": {
+                    "type": "string"
                 }
             }
         },

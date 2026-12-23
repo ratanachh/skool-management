@@ -54,6 +54,27 @@ func (s *MemberService) StaffProfileByUser(ctx context.Context, schoolID string,
 	return StaffProfile{StaffID: staff.ID, Role: string(staff.Role), Name: name}, nil
 }
 
+// PayrollStaffIDByUser returns, for payroll-service, the ID of the staff member of schoolID linked to
+// the platform user userID whatever their status, TERMINATED included: a former employee who can
+// still sign in keeps reading their own payslips. A user with no staff row there gets "" and no
+// error. Any other failure is an error, so payroll fails closed.
+func (s *MemberService) PayrollStaffIDByUser(ctx context.Context, schoolID string, userID string) (string, error) {
+	if schoolID == "" || userID == "" {
+		return "", nil
+	}
+	staff, err := s.repo.GetStaffByUserID(ctx, schoolID, userID)
+	if errors.Is(err, domain.ErrStaffNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve payroll staff by user: %w", err)
+	}
+	if staff.SchoolID != schoolID {
+		return "", nil
+	}
+	return staff.ID, nil
+}
+
 // MaxStaffExistsIDs caps the IDs one ExistingStaffIDs call may ask for.
 const MaxStaffExistsIDs = 20
 

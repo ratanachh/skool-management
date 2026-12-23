@@ -587,7 +587,7 @@ services:
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080
       ZITADEL_HOST_HEADER: localhost
-      # Reads staff payroll profiles, approved leaves and staff-by-user from member-service with its
+      # Reads staff payroll profiles, approved leaves and payroll staff-by-user from member-service with its
       # own key (pkg/servicetoken). Dev value only; generate real ones with `make service-keys`.
       SERVICE_TOKEN_KEY_PAYROLL_SERVICE: ${SERVICE_TOKEN_KEY_PAYROLL_SERVICE:-MV74AQ7c8i7qL+sRzdxDnhxPvKXNm24N+u5Cztzqyac=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}

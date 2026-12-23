@@ -56,7 +56,7 @@ func (d *MemberStaffDirectory) ApprovedLeaves(ctx context.Context, schoolID stri
 }
 
 func (d *MemberStaffDirectory) StaffIDByUser(ctx context.Context, schoolID string, userID string) (string, error) {
-	staffID, err := d.members.StaffByUser(ctx, schoolID, userID)
+	staffID, err := d.members.PayrollStaffByUser(ctx, schoolID, userID)
 	if err != nil {
 		return "", unavailable("staff by user", err)
 	}

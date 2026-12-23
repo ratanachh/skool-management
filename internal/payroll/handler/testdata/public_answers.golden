@@ -223,6 +223,51 @@ GET /staff/payslips (TEACHER)
 404
 {"success":false,"error":"staff member not found"}
 
+### create Erin's structure, terminated
+POST /salary-structures (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"id":"<id-14>","school_id":"school-a-golden","staff_id":"<id-15>","base_salary":900,"allowances":[],"deductions":[],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### generate June for active staff leaves Erin out
+POST /payroll-runs (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"run":{"id":"<id-16>","school_id":"school-a-golden","period_label":"2026-06","period_start":"2026-06-01T00:00:00Z","period_end":"2026-06-30T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":4450.5,"total_deductions":350.05,"total_net_amount":4100.45,"staff_count":2,"created_at":"<time>","updated_at":"<time>"},"payslips_created":2,"skipped_staff_ids":["<id-8>"]}}
+
+### generate July for Erin by name
+POST /payroll-runs (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"run":{"id":"<id-17>","school_id":"school-a-golden","period_label":"2026-07","period_start":"2026-07-01T00:00:00Z","period_end":"2026-07-31T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":900,"total_deductions":0,"total_net_amount":900,"staff_count":1,"created_at":"<time>","updated_at":"<time>"},"payslips_created":1}}
+
+### list July payslips
+GET /payroll-runs/<id-17>/payslips (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"id":"<id-18>","school_id":"school-a-golden","payroll_run_id":"<id-17>","staff_id":"<id-15>","staff_name":"Erin Earl","employee_code":"EMP-005","period_label":"2026-07","base_salary":900,"line_items":[],"unpaid_leave_days":0,"gross_amount":900,"total_deductions":0,"total_additions":0,"net_amount":900,"status":"DRAFT","created_at":"<time>","updated_at":"<time>"}]}
+
+### submit July
+POST /payroll-runs/<id-17>/submit (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-17>","school_id":"school-a-golden","period_label":"2026-07","period_start":"2026-07-01T00:00:00Z","period_end":"2026-07-31T00:00:00Z","status":"PENDING_APPROVAL","generated_by_user_id":"usr-admin-a","total_gross_amount":900,"total_deductions":0,"total_net_amount":900,"staff_count":1,"created_at":"<time>","updated_at":"<time>"}}
+
+### approve July
+POST /payroll-runs/<id-17>/approve (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-17>","school_id":"school-a-golden","period_label":"2026-07","period_start":"2026-07-01T00:00:00Z","period_end":"2026-07-31T00:00:00Z","status":"APPROVED","generated_by_user_id":"usr-admin-a","approved_by_user_id":"usr-approver","approved_at":"<time>","total_gross_amount":900,"total_deductions":0,"total_net_amount":900,"staff_count":1,"created_at":"<time>","updated_at":"<time>"}}
+
+### Erin, terminated, lists her payslips
+GET /staff/payslips (TEACHER)
+200
+{"success":true,"data":[{"id":"<id-18>","school_id":"school-a-golden","payroll_run_id":"<id-17>","staff_id":"<id-15>","staff_name":"Erin Earl","employee_code":"EMP-005","period_label":"2026-07","base_salary":900,"line_items":[],"unpaid_leave_days":0,"gross_amount":900,"total_deductions":0,"total_additions":0,"net_amount":900,"status":"APPROVED","created_at":"<time>","updated_at":"<time>"}]}
+
+### Erin, terminated, reads her payslip
+GET /staff/payslips/<id-18> (TEACHER)
+200
+{"success":true,"data":{"id":"<id-18>","school_id":"school-a-golden","payroll_run_id":"<id-17>","staff_id":"<id-15>","staff_name":"Erin Earl","employee_code":"EMP-005","period_label":"2026-07","base_salary":900,"line_items":[],"unpaid_leave_days":0,"gross_amount":900,"total_deductions":0,"total_additions":0,"net_amount":900,"status":"APPROVED","created_at":"<time>","updated_at":"<time>"}}
+
+### Erin cannot read Alice's payslip
+GET /staff/payslips/<id-11> (TEACHER)
+404
+{"success":false,"error":"payslip not found"}
+
 ### a teacher on the admin routes
 GET /payroll-runs (TEACHER)
 403

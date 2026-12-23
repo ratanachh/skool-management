@@ -116,7 +116,8 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/verify-claim", onlyFrom(memberRecordCallers), h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", onlyFrom(memberRecordCallers), h.LinkGuardianUser)
 	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
-	router.Get("/staff/by-user/:userId", onlyFrom(staffByUserCallers), h.GetStaffByUser)
+	router.Get("/staff/by-user/:userId", onlyFrom(memberRecordCallers), h.GetStaffByUser)
+	router.Get("/staff/payroll-by-user/:userId", onlyFrom(payrollReaders), h.GetPayrollStaffByUser)
 	router.Post("/staff/exists", onlyFrom(memberRecordCallers), h.StaffExists)
 	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
 	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
@@ -130,8 +131,7 @@ type StaffByUserResponse struct {
 	Name    string `json:"name"`
 }
 
-// GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004), and
-// payroll-service's for a staff member's own payslips (ADR-007).
+// GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004).
 // @Summary      [Internal] Resolve a platform user to their staff ID, role and name
 // @Description  Returns the ID, role and name of the staff member of the token's school linked to the user, or an empty
 // @Description  staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
@@ -300,11 +300,6 @@ var memberRecordCallers = []string{
 	"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service",
 }
 
-// staffByUserCallers may resolve a user to their staff record: the member record callers, and
-// payroll-service for a staff member's own payslips (ADR-007 I4-C3). payroll-service reaches no
-// other of those routes.
-var staffByUserCallers = append(slices.Clone(memberRecordCallers), "payroll-service")
-
 // studentUserLinkReaders are the services that may resolve students to their linked users: only
 // notification-service, which pushes to those users.
 var studentUserLinkReaders = []string{"notification-service"}
@@ -371,6 +366,42 @@ func (h *MemberHTTPHandler) GuardiansByStudents(c *fiber.Ctx) error {
 // payrollReaders are the services that may read staff payroll data (bank details, leaves): only
 // payroll-service (ADR-007).
 var payrollReaders = []string{"payroll-service"}
+
+// PayrollStaffByUserResponse is the answer of payroll's staff-by-user lookup: only the staff ID, empty
+// when the user has no staff row in the school.
+type PayrollStaffByUserResponse struct {
+	StaffID string `json:"staff_id"`
+}
+
+// GetPayrollStaffByUser answers payroll-service's lookup of a staff member's own payslips (ADR-007).
+// Unlike GetStaffByUser it keeps TERMINATED staff, who still read the payslips they were paid.
+// @Summary      [Internal] Resolve a platform user to their staff ID for payroll, any status
+// @Description  Returns the ID of the staff member of the token's school linked to the user, whatever their status
+// @Description  (TERMINATED included), or an empty staff_id when the user has no staff row there. The school comes
+// @Description  from the service token. Only payroll-service may call it. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        userId path string true "Platform user ID (from a verified user token)"
+// @Success      200 {object} response.APIResponse{data=PayrollStaffByUserResponse}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/payroll-by-user/{userId} [get]
+func (h *MemberHTTPHandler) GetPayrollStaffByUser(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	userID := c.Params("userId")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	staffID, err := h.svc.PayrollStaffIDByUser(ctx, schoolID, userID)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, PayrollStaffByUserResponse{StaffID: staffID})
+}
 
 // PayrollProfilesRequest names the staff whose payroll profiles are wanted: up to 500 IDs, or none
 // for every ACTIVE staff member.

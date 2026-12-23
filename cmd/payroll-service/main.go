@@ -47,7 +47,7 @@ func main() {
 	}
 	// Staff names, codes, bank details and approved leave come from member-service, signed with
 	// payroll-service's own service token (SERVICE_TOKEN_KEY_PAYROLL_SERVICE). member-service lets it
-	// read only the payroll profiles, approved leaves and staff-by-user routes.
+	// read only the payroll profiles, approved leaves and payroll staff-by-user routes.
 	members := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
 	staff := infrastructure.NewMemberStaffDirectory(members)
 	salarySvc := service.NewSalaryService(repo, staff, repo, rt.Outbox)

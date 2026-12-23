@@ -264,6 +264,7 @@ const (
 	goldenStaffCarl      = "0b6f6a52-6a3c-4b53-9a8e-0f6f9d4a0003"
 	goldenStaffDana      = "0b6f6a52-6a3c-4b53-9a8e-0f6f9d4a0004"
 	goldenStaffOther     = "0b6f6a52-6a3c-4b53-9a8e-0f6f9d4a0005"
+	goldenStaffErin      = "0b6f6a52-6a3c-4b53-9a8e-0f6f9d4a0006"
 )
 
 var publicAnswersStaff = []publicAnswerStaff{
@@ -274,6 +275,7 @@ var publicAnswersStaff = []publicAnswerStaff{
 	{ID: goldenStaffCarl, SchoolID: publicAnswersSchoolA, UserID: "usr-carl", First: "Carl", Last: "Cole", Code: "EMP-003", Status: "ACTIVE"},
 	{ID: goldenStaffDana, SchoolID: publicAnswersSchoolA, UserID: "usr-dana", First: "Dana", Last: "Dale", Code: "EMP-004", Status: "ON_LEAVE"},
 	{ID: goldenStaffOther, SchoolID: publicAnswersSchoolB, UserID: "usr-other", First: "Olga", Last: "Other", Code: "EMP-900", Status: "ACTIVE"},
+	{ID: goldenStaffErin, SchoolID: publicAnswersSchoolA, UserID: "usr-erin", First: "Erin", Last: "Earl", Code: "EMP-005", Status: "TERMINATED"},
 }
 
 var publicAnswersLeaves = []publicAnswerLeave{
@@ -463,6 +465,21 @@ func TestPayrollPublicAnswers_MatchTheRecordedAnswers_WithTestcontainers(t *test
 	rec.call("a user with no staff record", http.MethodGet, "/staff/payslips", a, "usr-nobody", teacher, "")
 	rec.call("a staff user of another school", http.MethodGet, "/staff/payslips", a, "usr-other", teacher, "")
 
+	// A TERMINATED staff member who can still sign in: a structure and a run name her, an
+	// all-active run leaves her out, and she still reads her own payslips.
+	rec.call("create Erin's structure, terminated", http.MethodPost, "/salary-structures", a, admin, adminR,
+		`{"staff_id":"`+goldenStaffErin+`","base_salary":900,"effective_from":"2026-01-01T00:00:00Z"}`)
+	rec.call("generate June for active staff leaves Erin out", http.MethodPost, "/payroll-runs", a, admin, adminR,
+		`{"period_label":"2026-06","period_start":"2026-06-01T00:00:00Z","period_end":"2026-06-30T00:00:00Z"}`)
+	erinRun := rec.call("generate July for Erin by name", http.MethodPost, "/payroll-runs", a, admin, adminR,
+		`{"period_label":"2026-07","period_start":"2026-07-01T00:00:00Z","period_end":"2026-07-31T00:00:00Z","staff_ids":["`+goldenStaffErin+`"]}`).id("run")
+	erinSlip := rec.call("list July payslips", http.MethodGet, "/payroll-runs/"+erinRun+"/payslips", a, admin, adminR, "").firstID()
+	rec.call("submit July", http.MethodPost, "/payroll-runs/"+erinRun+"/submit", a, admin, adminR, "")
+	rec.call("approve July", http.MethodPost, "/payroll-runs/"+erinRun+"/approve", a, "usr-approver", adminR, "")
+	rec.call("Erin, terminated, lists her payslips", http.MethodGet, "/staff/payslips", a, "usr-erin", teacher, "")
+	rec.call("Erin, terminated, reads her payslip", http.MethodGet, "/staff/payslips/"+erinSlip, a, "usr-erin", teacher, "")
+	rec.call("Erin cannot read Alice's payslip", http.MethodGet, "/staff/payslips/"+payslip, a, "usr-erin", teacher, "")
+
 	// Roles.
 	rec.call("a teacher on the admin routes", http.MethodGet, "/payroll-runs", a, "usr-alice", teacher, "")
 	rec.call("a parent on self-service", http.MethodGet, "/staff/payslips", a, "usr-parent", "PARENT", "")
@@ -515,7 +532,7 @@ func newPublicAnswersApp(t *testing.T, staff []publicAnswerStaff, leaves []publi
 // fakeMemberService answers member-service's internal staff routes for payroll as member-service
 // does (internal/member/handler): the token's school only; payroll profiles of the named staff with
 // any status, or of every ACTIVE one, ordered by name; APPROVED leaves of the type overlapping the
-// dates; the staff ID of a user who is staff of the school and not TERMINATED.
+// dates; the staff ID of a user who is staff of the school, whatever the status.
 type fakeMemberService struct {
 	staff  []publicAnswerStaff
 	leaves []publicAnswerLeave
@@ -584,12 +601,13 @@ func (m *fakeMemberService) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data = map[string]any{"leaves": found}
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/staff/by-user/"):
-		userID := strings.TrimPrefix(r.URL.Path, "/staff/by-user/")
-		answer := map[string]string{"staff_id": "", "role": "", "name": ""}
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/staff/payroll-by-user/"):
+		// Any status, TERMINATED included, like member-service's payroll lookup.
+		userID := strings.TrimPrefix(r.URL.Path, "/staff/payroll-by-user/")
+		answer := map[string]string{"staff_id": ""}
 		for _, s := range m.staff {
-			if s.SchoolID == school && s.UserID == userID && s.Status != "TERMINATED" {
-				answer = map[string]string{"staff_id": s.ID, "role": "TEACHER", "name": s.First + " " + s.Last}
+			if s.SchoolID == school && s.UserID == userID {
+				answer = map[string]string{"staff_id": s.ID}
 			}
 		}
 		data = answer

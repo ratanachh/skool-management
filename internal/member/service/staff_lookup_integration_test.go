@@ -50,6 +50,12 @@ func TestPostgresExistingStaffIDs_WithTestcontainers(t *testing.T) {
 			t.Errorf("StaffIDByUser(%s) = %q, %v, want %q", userID, got, err, want)
 		}
 	}
+	// Payroll's lookup keeps TERMINATED staff: a former employee still reads their own payslips.
+	for userID, want := range map[string]string{"a-user": "a-1", "a-gone": "a-2", "b-user": "", "nobody": ""} {
+		if got, err := svc.PayrollStaffIDByUser(ctx, "a", userID); err != nil || got != want {
+			t.Errorf("PayrollStaffIDByUser(%s) = %q, %v, want %q", userID, got, err, want)
+		}
+	}
 	want := service.StaffProfile{StaffID: "a-1", Role: "SCHOOL_ADMIN", Name: "Dara Sok"}
 	if got, err := svc.StaffProfileByUser(ctx, "a", "a-user"); err != nil || got != want {
 		t.Errorf("StaffProfileByUser(a-user) = %+v, %v, want %+v", got, err, want)
