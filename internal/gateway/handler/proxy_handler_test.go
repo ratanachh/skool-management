@@ -1124,3 +1124,50 @@ func TestPeriodSlotLookupIsNotReachableThroughTheGateway(t *testing.T) {
 		t.Errorf("the internal handler ran %d times for a request from outside", n)
 	}
 }
+
+// asset-service's busy answer (503) means it is up, so it never opens the breaker; every other
+// unhealthy answer counts as for any service.
+func TestAnsweredHealthy(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		svc    service.ServiceName
+		status int
+		want   bool
+	}{
+		{name: "asset busy", svc: service.ServiceAsset, status: 503, want: true},
+		{name: "asset bad gateway", svc: service.ServiceAsset, status: 502, want: false},
+		{name: "asset timeout", svc: service.ServiceAsset, status: 504, want: false},
+		{name: "asset ok", svc: service.ServiceAsset, status: 200, want: true},
+		{name: "member unavailable", svc: service.ServiceMember, status: 503, want: false},
+		{name: "member not found", svc: service.ServiceMember, status: 404, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := handler.AnsweredHealthy(tt.svc, tt.status); got != tt.want {
+				t.Errorf("AnsweredHealthy(%s, %d) = %v, want %v", tt.svc, tt.status, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMountedAtInAnyCase(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"/api/v1/assets", true},
+		{"/api/v1/assets/public/x.png", true},
+		{"/API/V1/Assets/upload", true},
+		{"/api/v1/assetsx", false},
+		{"/api/v1/asset", false},
+		{"/api/v1/ASSETSX/a", false},
+	}
+	for _, tt := range tests {
+		if got := handler.MountedAtInAnyCase("/api/v1/assets", tt.path); got != tt.want {
+			t.Errorf("MountedAtInAnyCase(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}

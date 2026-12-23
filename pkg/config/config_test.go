@@ -588,7 +588,7 @@ func TestLoadConfig_StoragePublicEndpointHasNoDefault(t *testing.T) {
 	}
 }
 
-func TestValidate_GatewayRefusesStorageOnTheSiteDomain(t *testing.T) {
+func TestValidate_AssetServiceRefusesStorageOnTheSiteDomain(t *testing.T) {
 	t.Parallel()
 	const refused = "must not be on the web client's domain"
 	tests := []struct {
@@ -615,13 +615,13 @@ func TestValidate_GatewayRefusesStorageOnTheSiteDomain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg := productionConfig("api-gateway")
+			cfg := productionConfig("asset-service")
 			if tt.appEnv != "" {
 				cfg.AppEnv = tt.appEnv
 			}
 			cfg.Web.BaseURL = tt.site
 			cfg.Storage.PublicEndpoint = tt.endpoint
-			err := cfg.Validate("api-gateway")
+			err := cfg.Validate("asset-service")
 			if tt.want == "" {
 				if err != nil {
 					t.Errorf("Validate = %v, want it accepted", err)
@@ -700,7 +700,7 @@ func TestLoadConfig_DatabasePool(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 			t.Setenv("ZITADEL_URL", "http://localhost:8090")
 			t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
+			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service", "asset-service"))
 			t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 			t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 			for key, value := range tt.env {
@@ -837,14 +837,14 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 				",finance-service=" + config.DevServiceTokenPublicKeys["finance-service"]
 		}, want: "SERVICE_TOKEN"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},
-		{name: "default storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
-		{name: "default storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
-		{name: "no storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "" }, want: "MINIO_ACCESS_KEY"},
-		{name: "blank storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = " " }, want: "MINIO_ACCESS_KEY"},
-		{name: "placeholder storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "change-me-gateway" }, want: "MINIO_ACCESS_KEY"},
-		{name: "no storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "" }, want: "MINIO_SECRET_KEY"},
-		{name: "blank storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = " " }, want: "MINIO_SECRET_KEY"},
-		{name: "placeholder storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "change-me-gateway" }, want: "MINIO_SECRET_KEY"},
+		{name: "default storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
+		{name: "default storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
+		{name: "no storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "" }, want: "MINIO_ACCESS_KEY"},
+		{name: "blank storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = " " }, want: "MINIO_ACCESS_KEY"},
+		{name: "placeholder storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "change-me-gateway" }, want: "MINIO_ACCESS_KEY"},
+		{name: "no storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "" }, want: "MINIO_SECRET_KEY"},
+		{name: "blank storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = " " }, want: "MINIO_SECRET_KEY"},
+		{name: "placeholder storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "change-me-gateway" }, want: "MINIO_SECRET_KEY"},
 		{name: "no trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "" }, want: "TRUSTED_PROXIES"},
 		{name: "default trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "127.0.0.1,::1" }, want: "TRUSTED_PROXIES"},
 		{name: "gateway on localhost", service: "api-gateway", change: func(c *config.Config) { c.Web.BaseURL = "http://localhost:3000" }, want: "WEB_BASE_URL"},
@@ -961,9 +961,9 @@ func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
 		}
 	}
 	if example["MINIO_ACCESS_KEY"] == example["MINIO_ROOT_USER"] {
-		t.Error("the gateway's example key is the root user: the init refuses it")
+		t.Error("asset-service's example key is the root user: the init refuses it")
 	}
-	// The root pair is checked too: the gateway falls back to it.
+	// The root pair is checked too.
 	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"} {
 		value := example[name]
 		if len(value) < 8 {
@@ -973,9 +973,9 @@ func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
 			func(c *config.Config) { c.Storage.AccessKey = value },
 			func(c *config.Config) { c.Storage.SecretKey = value },
 		} {
-			cfg := productionConfig("api-gateway")
+			cfg := productionConfig("asset-service")
 			set(cfg)
-			if err := cfg.Validate("api-gateway"); err == nil || !strings.Contains(err.Error(), "MINIO_ACCESS_KEY") {
+			if err := cfg.Validate("asset-service"); err == nil || !strings.Contains(err.Error(), "MINIO_ACCESS_KEY") {
 				t.Errorf("production accepts the placeholder of %s: %v", name, err)
 			}
 		}
@@ -996,6 +996,7 @@ var endpointTargets = []struct {
 	{"ASSESSMENT", 8085, func(s config.ServicesConfig) config.ServiceEndpoint { return s.AssessmentService }},
 	{"NOTIFICATION", 8086, func(s config.ServicesConfig) config.ServiceEndpoint { return s.NotificationService }},
 	{"FINANCE", 8087, func(s config.ServicesConfig) config.ServiceEndpoint { return s.FinanceService }},
+	{"ASSET", 8088, func(s config.ServicesConfig) config.ServiceEndpoint { return s.AssetService }},
 }
 
 // loadServices loads the config with only env set among the endpoint variables.
@@ -1017,7 +1018,7 @@ func loadServices(t *testing.T, env map[string]string) config.ServicesConfig {
 	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 	t.Setenv("ZITADEL_URL", "http://localhost:8090")
 	t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service", "asset-service"))
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 	t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 	for key, value := range env {

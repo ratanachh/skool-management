@@ -50,6 +50,7 @@ const internalHTTPNew = modulePath + "/pkg/internalhttp.New"
 var outboundFiles = map[string]string{
 	"internal/bootstrap/infrastructure/zitadel_admin.go":     "calls Zitadel",
 	"internal/gateway/handler/proxy_handler.go":              "proxies to the URLs of RoutingService, built from cfg.Services",
+	"internal/gateway/handler/asset_proxy.go":                "streams to asset-service's URL from RoutingService, built from cfg.Services",
 	"internal/gateway/tenantresolver/resolver.go":            "a listed client constructor",
 	"internal/notification/infrastructure/webpush_sender.go": "posts Web Push to allowlisted public push services through netguard, never a compose host",
 	"pkg/internalhttp/client.go":                             "transport of the client packages",

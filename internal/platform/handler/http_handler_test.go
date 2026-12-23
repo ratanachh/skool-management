@@ -315,20 +315,20 @@ func TestPublicResponses_ShowOnlyWhatTheyShould(t *testing.T) {
 func TestInternalSettingsRoutes_LimitedToTheirReaders(t *testing.T) {
 	svc, _ := seededService(t)
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "api-gateway", "auth-service", "notification-service", "finance-service")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "api-gateway", "auth-service", "notification-service", "finance-service", "asset-service")))
 	handler.NewPlatformHandler(svc).RegisterInternalRoutes(internal)
 
 	tests := []struct {
 		path    string
 		allowed []string
 	}{
-		{"/platform/gateway-policy", []string{servicetoken.GatewaySubject}},
+		{"/platform/gateway-policy", []string{servicetoken.GatewaySubject, "asset-service"}},
 		{"/platform/security", []string{"auth-service"}},
 		{"/platform/feature-flags", []string{servicetoken.GatewaySubject, "auth-service"}},
 		{"/platform/info", []string{"notification-service"}},
 	}
 	for _, tt := range tests {
-		for _, caller := range []string{servicetoken.GatewaySubject, "auth-service", "notification-service", "finance-service"} {
+		for _, caller := range []string{servicetoken.GatewaySubject, "auth-service", "notification-service", "finance-service", "asset-service"} {
 			token, err := servicetokentest.ServiceSigner(caller).Sign("tenant-service", rbac.PlatformTenantID)
 			if err != nil {
 				t.Fatal(err)

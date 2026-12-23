@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -53,12 +54,27 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 	tenants.Post("/:id/onboarding", middleware.RequirePermission(rbac.PermTenantWrite), h.CompleteOnboarding)
 }
 
+// schoolDataReaders are the callers that may read a school's policies, status and regional settings:
+// every tenant-service caller but asset-service, which may read only the platform upload settings.
+var schoolDataReaders = []string{"api-gateway", "auth-service", "notification-service", "assessment-service"}
+
 // RegisterInternalRoutes mounts the reads other services make with a service token. router must
 // already require one (middleware.RequireServiceToken), which also supplies the tenant.
 func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
-	router.Get("/tenant/policies", h.GetTenantPolicies)
-	router.Get("/tenant/status", h.GetTenantStatus)
-	router.Get("/tenant/regional", h.GetTenantRegional)
+	readers := onlySchoolDataReaders()
+	router.Get("/tenant/policies", readers, h.GetTenantPolicies)
+	router.Get("/tenant/status", readers, h.GetTenantStatus)
+	router.Get("/tenant/regional", readers, h.GetTenantRegional)
+}
+
+// onlySchoolDataReaders refuses a verified caller that is not one of schoolDataReaders.
+func onlySchoolDataReaders() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if !slices.Contains(schoolDataReaders, middleware.ServiceCaller(c)) {
+			return response.Error(c, fiber.StatusForbidden, "This service may not read school data")
+		}
+		return c.Next()
+	}
 }
 
 // GetMyTenant godoc

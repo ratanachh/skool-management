@@ -147,6 +147,7 @@ func TestRoutingService_StaticRoutes(t *testing.T) {
 		"/invoices":     "http://127.0.0.1:8087",
 		"/auth":         "http://127.0.0.1:8081",
 		"/plans":        "http://127.0.0.1:8082",
+		"/assets":       "http://127.0.0.1:8088",
 	}
 	seen := map[string]bool{}
 	for _, r := range svc.Routes() {

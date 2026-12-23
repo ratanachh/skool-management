@@ -1016,7 +1016,7 @@ const docTemplatetenant = `{
                         "ServiceToken": []
                     }
                 ],
-                "description": "Maintenance state and upload limits. Only api-gateway may call it.",
+                "description": "Maintenance state and upload limits. Only api-gateway and asset-service may call it.",
                 "produces": [
                     "application/json"
                 ],

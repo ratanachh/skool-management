@@ -1,10 +1,10 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev generate check verify
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-asset test-gateway test-bench run dev generate check verify
 
 GOLANGCI_LINT_VERSION = v2.15.0
 
-SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service
+SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service asset-service
 
 all: openapi-gen tidy build
 
@@ -15,7 +15,7 @@ OPENAPI_OUT ?= api/openapi
 
 openapi-gen:
 	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
-	@mkdir -p $(OPENAPI_OUT)/services/auth $(OPENAPI_OUT)/services/tenant $(OPENAPI_OUT)/services/academic $(OPENAPI_OUT)/services/member $(OPENAPI_OUT)/services/assessment $(OPENAPI_OUT)/services/notification $(OPENAPI_OUT)/services/finance
+	@mkdir -p $(OPENAPI_OUT)/services/auth $(OPENAPI_OUT)/services/tenant $(OPENAPI_OUT)/services/academic $(OPENAPI_OUT)/services/member $(OPENAPI_OUT)/services/assessment $(OPENAPI_OUT)/services/notification $(OPENAPI_OUT)/services/finance $(OPENAPI_OUT)/services/asset
 	$(SWAG) init -g main.go -d cmd/api-gateway,internal/gateway,internal/asset,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o $(OPENAPI_OUT) --tags "!internal"
 	$(SWAG) init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o $(OPENAPI_OUT)/services/auth --instanceName auth
 	$(SWAG) init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o $(OPENAPI_OUT)/services/tenant --instanceName tenant
@@ -24,6 +24,7 @@ openapi-gen:
 	$(SWAG) init -g main.go -d cmd/assessment-service,internal/assessment,pkg/response -o $(OPENAPI_OUT)/services/assessment --instanceName assessment
 	$(SWAG) init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o $(OPENAPI_OUT)/services/notification --instanceName notification
 	$(SWAG) init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o $(OPENAPI_OUT)/services/finance --instanceName finance
+	$(SWAG) init -g main.go -d cmd/asset-service,internal/asset,pkg/response,pkg/storage -o $(OPENAPI_OUT)/services/asset --instanceName asset
 	@echo "==> All OpenAPI specifications generated successfully in $(OPENAPI_OUT)/"
 
 # Drift guard: regenerates every spec into a temp dir and fails if api/openapi differs, so a
@@ -73,6 +74,7 @@ build-images:
 	docker build -t skool/assessment-service:latest -f build/package/Dockerfile.assessment .
 	docker build -t skool/notification-service:latest -f build/package/Dockerfile.notification .
 	docker build -t skool/finance-service:latest -f build/package/Dockerfile.finance .
+	docker build -t skool/asset-service:latest -f build/package/Dockerfile.asset .
 	@echo "==> All Docker images built successfully."
 
 docker-up:
@@ -113,6 +115,7 @@ run: build
 		./bin/assessment-service & \
 		./bin/notification-service & \
 		./bin/finance-service & \
+		./bin/asset-service & \
 		wait \
 	)
 
@@ -140,6 +143,9 @@ run-notification:
 
 run-finance:
 	go run ./cmd/finance-service
+
+run-asset:
+	go run ./cmd/asset-service
 
 # Testing Targets
 test:
@@ -187,7 +193,11 @@ test-finance:
 
 test-gateway:
 	@echo "==> Running API Gateway tests..."
-	go test -v -race ./internal/gateway/... ./internal/asset/... | grep -v '^\?'
+	go test -v -race ./internal/gateway/... | grep -v '^\?'
+
+test-asset:
+	@echo "==> Running Asset Service tests..."
+	go test -v -race ./internal/asset/... | grep -v '^\?'
 
 test-e2e:
 	@echo "==> Running Playwright Browser End-to-End Test Suite..."

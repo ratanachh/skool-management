@@ -577,7 +577,7 @@ func TestInternalTenantStatusRoute(t *testing.T) {
 	_, repo := setupTenantApp(t)
 	repo.tenants[schoolB].Status = domain.StatusSuspended
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service", "api-gateway")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service", "api-gateway", "asset-service")))
 	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterInternalRoutes(internal)
 
 	tests := []struct {
@@ -587,6 +587,7 @@ func TestInternalTenantStatusRoute(t *testing.T) {
 		want     int
 		contains string
 	}{
+		{name: "asset-service may read no school data", caller: "asset-service", tenantID: schoolA, want: 403, contains: "This service may not read school data"},
 		{name: "a school in service", caller: "api-gateway", tenantID: schoolA, want: 200, contains: `"id":"` + schoolA + `","status":"ACTIVE","in_service":true`},
 		{name: "a suspended school is still answered, as out of service", caller: "auth-service", tenantID: schoolB, want: 200, contains: `"id":"` + schoolB + `","status":"SUSPENDED","in_service":false`},
 		{name: "an unknown school", caller: "api-gateway", tenantID: "no-such-school", want: 404},
@@ -610,6 +611,39 @@ func TestInternalTenantStatusRoute(t *testing.T) {
 				t.Errorf("status = %d, body = %s, want %d containing %s", resp.StatusCode, raw, tt.want, tt.contains)
 			}
 		})
+	}
+}
+
+// asset-service holds a tenant-service caller key only for the platform upload settings: every
+// school-data route refuses it, while the callers that read school data are still let in.
+func TestInternalSchoolDataRoutesRefuseAssetService(t *testing.T) {
+	_, repo := setupTenantApp(t)
+	app := fiber.New()
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "asset-service", "api-gateway")))
+	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterInternalRoutes(internal)
+	for _, path := range []string{"/api/v1/internal/tenant/policies", "/api/v1/internal/tenant/status", "/api/v1/internal/tenant/regional"} {
+		for caller, want := range map[string]int{"asset-service": 403, "api-gateway": 200} {
+			t.Run(caller+path, func(t *testing.T) {
+				token, err := servicetokentest.ServiceSigner(caller).Sign("tenant-service", schoolA)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest("GET", path, nil)
+				req.Header.Set(servicetoken.Header, token)
+				resp, err := app.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				raw, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode != want {
+					t.Errorf("status = %d, want %d (body %s)", resp.StatusCode, want, raw)
+				}
+				if want == 403 && strings.Contains(string(raw), schoolA) {
+					t.Errorf("a refusal names the school: %s", raw)
+				}
+			})
+		}
 	}
 }
 

@@ -233,6 +233,7 @@ type ServicesConfig struct {
 	AssessmentService   ServiceEndpoint `mapstructure:"assessment_service"`
 	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
 	FinanceService      ServiceEndpoint `mapstructure:"finance_service"`
+	AssetService        ServiceEndpoint `mapstructure:"asset_service"`
 }
 
 // LoadDotEnv loads .env the same way LoadConfig does (see its own first step), without pulling
@@ -405,6 +406,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.finance_service.host", "FINANCE_SERVICE_HOST", "SERVICES_FINANCE_SERVICE_HOST")
 	_ = v.BindEnv("services.finance_service.url", "FINANCE_SERVICE_URL", "SERVICES_FINANCE_SERVICE_URL")
 	_ = v.BindEnv("services.finance_service.port", "FINANCE_SERVICE_PORT")
+	_ = v.BindEnv("services.asset_service.host", "ASSET_SERVICE_HOST", "SERVICES_ASSET_SERVICE_HOST")
+	_ = v.BindEnv("services.asset_service.url", "ASSET_SERVICE_URL", "SERVICES_ASSET_SERVICE_URL")
+	_ = v.BindEnv("services.asset_service.port", "ASSET_SERVICE_PORT")
 	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
 	_ = v.BindEnv("webpush.vapid_private_key", "WEBPUSH_VAPID_PRIVATE_KEY")
 	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
@@ -461,6 +465,8 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("services.notification_service.port", 8086)
 	v.SetDefault("services.finance_service.host", "127.0.0.1")
 	v.SetDefault("services.finance_service.port", 8087)
+	v.SetDefault("services.asset_service.host", "127.0.0.1")
+	v.SetDefault("services.asset_service.port", 8088)
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
@@ -521,6 +527,10 @@ func LoadConfig(serviceName string) (*Config, error) {
 		if financeDB := os.Getenv("FINANCE_DATABASE_URL"); financeDB != "" {
 			cfg.Database.URL = financeDB
 		}
+	case "asset-service":
+		if cfg.Services.AssetService.Port != 0 {
+			cfg.Port = cfg.Services.AssetService.Port
+		}
 	}
 
 	// ZITADEL_MACHINE_KEY_PATH is written relative to the repo root (deployments/zitadel-shared/...,
@@ -556,9 +566,10 @@ func (c *Config) Validate(serviceName ...string) error {
 		missing = append(missing, fmt.Sprintf("port %d is invalid (must be 1-65535)", c.Port))
 	}
 
-	// Database URL is required for stateful microservices: every service but the gateway has its
-	// own database and won't start until its migrations have been applied there.
-	if sName != "api-gateway" {
+	// Database URL is required for stateful microservices: every service but the gateway and
+	// asset-service (files only, in object storage) has its own database and won't start until its
+	// migrations have been applied there.
+	if sName != "api-gateway" && sName != "asset-service" {
 		if c.Database.URL == "" {
 			missing = append(missing, fmt.Sprintf("database URL is required for [%s]", sName))
 		}
@@ -593,7 +604,7 @@ func (c *Config) Validate(serviceName ...string) error {
 	// with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
 	switch sName {
 	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
-		"assessment-service", "notification-service", "finance-service":
+		"assessment-service", "notification-service", "finance-service", "asset-service":
 		missing = append(missing, c.identityKeyProblems(sName)...)
 		missing = append(missing, c.serviceTokenKeyProblems(sName)...)
 	}
@@ -606,7 +617,7 @@ func (c *Config) Validate(serviceName ...string) error {
 		missing = append(missing, fmt.Sprintf("internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is required and must be at least %d characters", secretbox.MinKeyLength))
 	}
 
-	if sName == "api-gateway" {
+	if sName == "asset-service" {
 		missing = append(missing, c.storagePublicEndpointProblems()...)
 	}
 
@@ -692,6 +703,7 @@ var DevServiceTokenPublicKeys = map[string]string{
 	"assessment-service":   "Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=",
 	"finance-service":      "qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=",
 	"member-service":       "5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=",
+	"asset-service":        "wEwYpe/B3n4K9GYFQyJXrOZRSBF1LS2bWtsSYlQdg5U=",
 	"payroll-service":      "ho586jylG15Nv2lX7eoF2MVgDbVvTLXwXWbkuEGT+q0=",
 }
 
@@ -789,10 +801,11 @@ func (c *Config) productionProblems(service string) []string {
 		problems = append(problems, "zitadel.smtp_host_override (ZITADEL_SMTP_HOST_OVERRIDE) is for local development only")
 	}
 	switch service {
-	case "api-gateway":
+	case "asset-service":
 		if unsafeStorageCredential(c.Storage.AccessKey) || unsafeStorageCredential(c.Storage.SecretKey) {
 			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are missing, the placeholder of .env.example, or the well-known minioadmin")
 		}
+	case "api-gateway":
 		if strings.TrimSpace(c.Proxy.TrustedProxies) == "" || c.Proxy.TrustedProxies == "127.0.0.1,::1" {
 			problems = append(problems, "proxy.trusted_proxies (TRUSTED_PROXIES) must name the web client, or all its users share one rate limit")
 		}

@@ -179,3 +179,11 @@ func TestDefaultRolePermissions(t *testing.T) {
 		})
 	}
 }
+
+func TestIsStaffRole(t *testing.T) {
+	for role, want := range map[rbac.Role]bool{rbac.RoleSuperAdmin: true, rbac.RoleSchoolAdmin: true, rbac.RoleTeacher: true, rbac.RoleStudent: false, rbac.RoleParent: false, "": false, "teacher": false} {
+		if rbac.IsStaffRole(role) != want {
+			t.Errorf("IsStaffRole(%q) = %v", role, !want)
+		}
+	}
+}

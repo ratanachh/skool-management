@@ -53,12 +53,22 @@ func mountedAt(mount string, path string) bool {
 	return ok && (rest == "" || rest[0] == '/')
 }
 
+// mountedAtInAnyCase is mountedAt ignoring case. Only the asset routes match so: the gateway served
+// them itself before asset-service, and its router matches any case, as asset-service's does.
+func mountedAtInAnyCase(mount string, path string) bool {
+	if len(path) < len(mount) || !strings.EqualFold(path[:len(mount)], mount) {
+		return false
+	}
+	rest := path[len(mount):]
+	return rest == "" || rest[0] == '/'
+}
+
 func forward(routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.IdentitySigner, route service.Route) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		// The path is routed and forwarded as received (NewPathGuard has refused any form that could
 		// resolve elsewhere), so the service gets exactly the path this decision was made on.
 		path := c.Path()
-		if !mountedAt(c.Route().Path, path) {
+		if !mountedAt(c.Route().Path, path) && (route.Service != service.ServiceAsset || !mountedAtInAnyCase(c.Route().Path, path)) {
 			// A case variant or look-alike of the prefix ("/EXAMS", "/examsx") is not this route.
 			return c.Next()
 		}
@@ -94,7 +104,13 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 		if query := c.Request().URI().QueryString(); len(query) > 0 {
 			destURL += "?" + string(query)
 		}
-		err = proxy.DoTimeout(c, destURL, resilience.Timeout())
+		timeout := resilience.Timeout()
+		if name == service.ServiceAsset {
+			timeout = assetTimeout(c, timeout)
+			err = forwardAsset(c, destURL, timeout)
+		} else {
+			err = proxy.DoTimeout(c, destURL, timeout)
+		}
 		if err != nil {
 			done(false)
 			logger.Error("Gateway proxy request failed",
@@ -104,12 +120,22 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 				zap.Error(err),
 			)
 			if errors.Is(err, fasthttp.ErrTimeout) {
-				return response.Error(c, fiber.StatusGatewayTimeout, fmt.Sprintf("Service %s did not respond within %s", name, resilience.Timeout()))
+				return response.Error(c, fiber.StatusGatewayTimeout, fmt.Sprintf("Service %s did not respond within %s", name, timeout))
 			}
 			return response.Error(c, fiber.StatusBadGateway, fmt.Sprintf("Service %s is unreachable", name))
 		}
 
-		done(!service.IsUnhealthyResponse(c.Response().StatusCode()))
+		done(answeredHealthy(name, c.Response().StatusCode()))
 		return nil
 	}
+}
+
+// answeredHealthy reports whether an answer counts as a success for the service's breaker. asset-service
+// answers 503 only when too many files are being sent at once: it is up, so that answer must not open
+// the breaker, or a burst of downloads would cut everyone off from every file route.
+func answeredHealthy(name service.ServiceName, status int) bool {
+	if name == service.ServiceAsset && status == fiber.StatusServiceUnavailable {
+		return true
+	}
+	return !service.IsUnhealthyResponse(status)
 }

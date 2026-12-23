@@ -9,7 +9,6 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/utils"
-	assetHandler "github.com/ratanachh/skool-management/internal/asset/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/logger"
@@ -90,7 +89,7 @@ func newBodyLimit(auth *service.AuthService, uploadLimit int64, verifyTimeout ti
 		}
 		granted.MaxRequestBodySize = VerifiedBodyLimit
 		path, _, _ := strings.Cut(string(header.RequestURI()), "?")
-		if header.IsPost() && path == uploadPath && assetHandler.IsStaffRole(rbac.Role(identity.Role)) {
+		if header.IsPost() && path == uploadPath && rbac.IsStaffRole(rbac.Role(identity.Role)) {
 			granted.MaxRequestBodySize = int(uploadLimit)
 			granted.ReadTimeout = uploadReadTimeout
 		}
