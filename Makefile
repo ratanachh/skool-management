@@ -7,7 +7,6 @@ GOLANGCI_LINT_VERSION = v2.15.0
 SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service asset-service billing-service
 .PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-asset test-payroll test-gateway test-bench run dev generate check verify
 
-GOLANGCI_LINT_VERSION = v2.15.0
 
 SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service asset-service payroll-service
 
