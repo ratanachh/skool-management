@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
@@ -29,19 +30,24 @@ type schoolEventPayload struct {
 	Subdomain string `json:"subdomain"`
 }
 
-var errNotASchoolEvent = errors.New("not a school event from tenant-service")
+// maxEventClockSkew is how far ahead of billing's clock an event may say it happened. The newest
+// event wins, so a later time would pin its values against every real rename until then.
+const maxEventClockSkew = 5 * time.Minute
+
+var errNotASchoolEvent = errors.New("not a school event")
 
 // HandleTenantEvent is the eventbus.Handler for TENANT_EVENTS. It stores the school of a
-// registration or settings event from tenant-service; other tenant events are acknowledged and
-// ignored. An event from another source or one without a school is dropped (permanent); a failed
+// registration or settings event; other tenant events are acknowledged and ignored. An event without
+// a complete school, or dated more than maxEventClockSkew ahead, is dropped (permanent); a failed
 // write is returned so the event is redelivered, and acknowledged only once stored. Saving is
 // idempotent and keeps the newest event's values, so duplicates and late deliveries are harmless.
+//
+// The event's origin is the stream it arrives on: only tenant-service publishes skool.tenant.*
+// subjects (ADR-007; NATS has no per-service publish rights yet, T-4). The event's self-declared
+// source field adds no proof and is not stored by the outbox, so it is not checked.
 func (d *SchoolDirectory) HandleTenantEvent(ctx context.Context, evt eventbus.Event) error {
 	if evt.Type != domain.EventTenantSchoolRegistered && evt.Type != domain.EventTenantSchoolSettings {
 		return nil
-	}
-	if evt.Source != domain.TenantEventSource {
-		return eventbus.Permanent(fmt.Errorf("%w: %s from %q", errNotASchoolEvent, evt.Type, evt.Source))
 	}
 	var payload schoolEventPayload
 	if err := json.Unmarshal(evt.Payload, &payload); err != nil {
@@ -49,6 +55,9 @@ func (d *SchoolDirectory) HandleTenantEvent(ctx context.Context, evt eventbus.Ev
 	}
 	if payload.TenantID == "" || payload.TenantID != evt.TenantID || payload.Name == "" || payload.Subdomain == "" || evt.OccurredAt.IsZero() {
 		return eventbus.Permanent(fmt.Errorf("%w: %s %s names no complete school", errNotASchoolEvent, evt.Type, evt.ID))
+	}
+	if evt.OccurredAt.After(time.Now().Add(maxEventClockSkew)) {
+		return eventbus.Permanent(fmt.Errorf("%w: %s %s is dated %s, ahead of now", errNotASchoolEvent, evt.Type, evt.ID, evt.OccurredAt.UTC().Format(time.RFC3339)))
 	}
 	saved, err := d.repo.SaveSchool(ctx, domain.School{TenantID: payload.TenantID, Name: payload.Name, Subdomain: payload.Subdomain, AsOf: evt.OccurredAt})
 	if err != nil {

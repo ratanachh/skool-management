@@ -8,7 +8,6 @@ import (
 // Tenant-service events billing keeps its schools read model from (ADR-007, amended). Their names
 // are written out here: billing never imports tenant-service's packages.
 const (
-	TenantEventSource           = "tenant-service"
 	EventTenantSchoolRegistered = "tenant.school.registered.v1"
 	EventTenantSchoolSettings   = "tenant.school.settings_updated.v1"
 )
