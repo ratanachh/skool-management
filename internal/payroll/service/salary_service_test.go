@@ -123,3 +123,51 @@ func TestSalaryService_GetUpdateDelete(t *testing.T) {
 		t.Errorf("get after delete err = %v", err)
 	}
 }
+
+// A salary structure names a staff member of member-service: without a staff ID nothing is asked
+// (an empty lookup would mean every active staff member), and an unknown or other-school ID gets
+// member-service's own "staff member not found".
+func TestSalaryService_CreateAnswersStaffNotFoundForAnUnknownStaffID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		staffID   string
+		wantCalls int
+	}{
+		{name: "no staff ID", staffID: "", wantCalls: 0},
+		{name: "unknown staff ID", staffID: "missing", wantCalls: 1},
+		{name: "staff of another school", staffID: "st-x", wantCalls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			_, err := f.salary.CreateSalaryStructure(context.Background(), school, service.CreateSalaryStructureDTO{StaffID: tt.staffID, BaseSalary: 10})
+			if !errors.Is(err, domain.ErrStaffNotFound) {
+				t.Fatalf("err = %v, want ErrStaffNotFound", err)
+			}
+			if f.members.calls != tt.wantCalls {
+				t.Errorf("directory calls = %d, want %d", f.members.calls, tt.wantCalls)
+			}
+			if len(f.repo.salaries) != 0 || len(f.outbox.events()) != 0 {
+				t.Errorf("wrote %d structures and %d events, want none", len(f.repo.salaries), len(f.outbox.events()))
+			}
+		})
+	}
+}
+
+// When member-service cannot answer, a salary structure is refused (503 at the handler) and
+// nothing is written (ADR-007 T4).
+func TestSalaryService_CreateFailsClosedWhenStaffRecordsAreUnavailable(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.members.err = domain.ErrStaffDirectoryUnavailable
+
+	_, err := f.salary.CreateSalaryStructure(context.Background(), school, service.CreateSalaryStructureDTO{StaffID: "st-1", BaseSalary: 1000})
+	if !errors.Is(err, domain.ErrStaffDirectoryUnavailable) {
+		t.Fatalf("err = %v, want ErrStaffDirectoryUnavailable", err)
+	}
+	if len(f.repo.salaries) != 0 || len(f.outbox.events()) != 0 {
+		t.Errorf("wrote %d structures and %d events, want none", len(f.repo.salaries), len(f.outbox.events()))
+	}
+}

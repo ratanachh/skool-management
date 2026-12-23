@@ -10,12 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
-	memberInfra "github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
-	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	payrollMigrations "github.com/ratanachh/skool-management/migrations/payroll"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -25,17 +23,14 @@ import (
 // PostgreSQL. Each payslip's own status is deliberately set to APPROVED so the test proves the
 // run's status, not the mirrored payslip status, decides visibility.
 func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, payrollMigrations.MigrationFiles)
 	if pool == nil {
 		return
 	}
 	defer cleanup()
 
 	ctx := context.Background()
-	memberRepo, err := memberInfra.NewPostgresMemberRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
+	memberRepo := newMemoryStaffDirectory()
 	repo, err := infrastructure.NewPostgresPayrollRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -45,17 +40,12 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 	schoolID := "school-" + uuid.NewString()
 	otherSchool := "school-" + uuid.NewString()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	newStaff := func(school string, first string) *memberDomain.StaffMember {
+	newStaff := func(school string, first string) *memoryStaff {
 		t.Helper()
-		s := &memberDomain.StaffMember{
+		return memberRepo.addStaff(memoryStaff{
 			ID: uuid.NewString(), SchoolID: school, EmployeeCode: "E-" + uuid.NewString()[:8], UserID: "user-" + uuid.NewString(),
-			FirstName: first, LastName: "Test", Email: first + "-" + uuid.NewString()[:6] + "@x.test", Role: memberDomain.StaffRoleTeacher,
-			Status: memberDomain.StaffStatusActive, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := memberRepo.CreateStaff(ctx, s); err != nil {
-			t.Fatalf("create staff: %v", err)
-		}
-		return s
+			FirstName: first, LastName: "Test", Status: "ACTIVE",
+		})
 	}
 	teacher := newStaff(schoolID, "Ann")
 	colleague := newStaff(schoolID, "Bob")
@@ -79,7 +69,7 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 			t.Fatalf("create %s run: %v", st, err)
 		}
 		runIDs[st] = run.ID
-		for _, owner := range []*memberDomain.StaffMember{teacher, colleague} {
+		for _, owner := range []*memoryStaff{teacher, colleague} {
 			p := &domain.Payslip{
 				ID: uuid.NewString(), SchoolID: schoolID, PayrollRunID: run.ID, StaffID: owner.ID,
 				PeriodLabel: run.PeriodLabel, BaseSalary: 1000, NetAmount: 1000,

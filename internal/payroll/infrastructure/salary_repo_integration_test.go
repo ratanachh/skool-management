@@ -114,3 +114,46 @@ func TestSalaryService_FailedSupersedeKeepsPreviousActive(t *testing.T) {
 		t.Errorf("%d structures stored, want 1", len(all))
 	}
 }
+
+// EndActiveSalaryStructures (decision 016 Q6) ends only the named staff member's active structures
+// in the named school, returns what it ended, and ends nothing on a second call. Payslips stay.
+func TestSalaryRepository_EndActiveSalaryStructuresOfOneStaffMember(t *testing.T) {
+	e := newPayrollEnv(t)
+	ctx := context.Background()
+	schoolA, schoolB := "school-"+uuid.NewString(), "school-"+uuid.NewString()
+	leaver := e.staffWithSalary(t, schoolA, 1000, nil)
+	stayer := e.staffWithSalary(t, schoolA, 1500, nil)
+	_, slips := e.generate(t, schoolA, "September 2026")
+	if len(slips) != 2 {
+		t.Fatalf("payslips = %d, want 2", len(slips))
+	}
+	// Same staff ID in another school, as a forged or mistaken event would name it.
+	if _, err := e.salary.CreateSalaryStructure(ctx, schoolB, service.CreateSalaryStructureDTO{StaffID: leaver.ID, BaseSalary: 1}); err == nil {
+		t.Fatal("another school created a structure for a staff member it does not have")
+	}
+	other := &domain.SalaryStructure{ID: uuid.NewString(), SchoolID: schoolB, StaffID: leaver.ID, BaseSalary: 9, IsActive: true}
+	if err := e.repo.CreateSalaryStructure(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+
+	ended, err := e.repo.EndActiveSalaryStructures(ctx, schoolA, leaver.ID)
+	if err != nil || len(ended) != 1 || ended[0].StaffID != leaver.ID || ended[0].IsActive || cents(ended[0].BaseSalary) != 100000 {
+		t.Fatalf("ended = %+v (%v), want the leaver's one structure, inactive", ended, err)
+	}
+	if _, err := e.repo.GetActiveSalaryStructureByStaff(ctx, schoolA, leaver.ID); !errors.Is(err, domain.ErrSalaryStructureNotFound) {
+		t.Errorf("leaver still has an active structure: %v", err)
+	}
+	if _, err := e.repo.GetActiveSalaryStructureByStaff(ctx, schoolA, stayer.ID); err != nil {
+		t.Errorf("stayer lost their structure: %v", err)
+	}
+	if got, err := e.repo.GetSalaryStructure(ctx, schoolB, other.ID); err != nil || !got.IsActive {
+		t.Errorf("another school's structure = %+v (%v), want still active", got, err)
+	}
+	kept, err := e.repo.ListPayslipsByRun(ctx, schoolA, slips[0].PayrollRunID)
+	if err != nil || len(kept) != 2 {
+		t.Errorf("run payslips after ending = %d (%v), want both kept", len(kept), err)
+	}
+	if again, err := e.repo.EndActiveSalaryStructures(ctx, schoolA, leaver.ID); err != nil || len(again) != 0 {
+		t.Errorf("second call ended %d (%v), want none", len(again), err)
+	}
+}

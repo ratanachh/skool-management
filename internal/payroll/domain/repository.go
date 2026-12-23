@@ -15,6 +15,9 @@ type PayrollRepository interface {
 	ListSalaryStructures(ctx context.Context, schoolID string, staffID string, activeOnly bool) ([]*SalaryStructure, error)
 	UpdateSalaryStructure(ctx context.Context, ss *SalaryStructure) error
 	DeleteSalaryStructure(ctx context.Context, schoolID string, id string) error
+	// EndActiveSalaryStructures deactivates the active salary structures of a staff member of
+	// schoolID and returns those it ended (none when there were none).
+	EndActiveSalaryStructures(ctx context.Context, schoolID string, staffID string) ([]*SalaryStructure, error)
 
 	// Payroll Runs
 	CreatePayrollRun(ctx context.Context, run *PayrollRun) error

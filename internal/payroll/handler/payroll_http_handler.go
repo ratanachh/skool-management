@@ -64,6 +64,7 @@ func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse "Staff records cannot be read now; nothing was written"
 // @Router       /payroll-runs [post]
 func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -79,7 +80,7 @@ func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 
 	result, err := h.svc.GenerateBatchPayrollRun(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, staffStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, result)
 }
@@ -352,6 +353,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse "Staff records cannot be read now"
 // @Router       /staff/payslips [get]
 func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -361,7 +363,7 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 
 	list, err := h.svc.GetMyPayslips(ctx, schoolID, userID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, staffStatus(err, fiber.StatusNotFound), err)
 	}
 	return response.Success(c, list)
 }
@@ -378,6 +380,7 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse "Staff records cannot be read now"
 // @Router       /staff/payslips/{id} [get]
 func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -390,9 +393,18 @@ func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
 		if errors.Is(err, domain.ErrPayslipNotFound) {
 			return response.FromError(c, fiber.StatusNotFound, err)
 		}
-		return response.FromError(c, fiber.StatusForbidden, err)
+		return response.FromError(c, staffStatus(err, fiber.StatusForbidden), err)
 	}
 	return response.Success(c, payslip)
+}
+
+// staffStatus answers 503 when member-service could not be asked about staff (ADR-007: payroll
+// fails closed and writes nothing), and fallback otherwise.
+func staffStatus(err error, fallback int) int {
+	if errors.Is(err, domain.ErrStaffDirectoryUnavailable) {
+		return fiber.StatusServiceUnavailable
+	}
+	return fallback
 }
 
 // runTransitionError answers a failed run status change. A missing run, or one that belongs to

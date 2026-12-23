@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +17,6 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/handler"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
@@ -123,30 +124,60 @@ func (r *mockSalaryPayrollRepo) DeleteSalaryStructure(_ context.Context, schoolI
 	return nil
 }
 
-type mockSalaryMemberRepo struct {
-	memberDomain.MemberRepository
+// staffRecord is a staff member of member-service, as fakeStaffDirectory holds it.
+type staffRecord struct {
+	ID, SchoolID, UserID, FirstName, LastName, EmployeeCode string
+}
+
+// fakeStaffDirectory answers like member-service's internal staff routes for payroll: the school's
+// staff only, every staff member for no IDs, no leave. With failWith set every call fails.
+type fakeStaffDirectory struct {
 	mu       sync.Mutex
-	staff    map[string]*memberDomain.StaffMember
+	staff    map[string]*staffRecord
 	failWith error
 }
 
-func newMockSalaryMemberRepo() *mockSalaryMemberRepo {
-	return &mockSalaryMemberRepo{
-		staff: make(map[string]*memberDomain.StaffMember),
+func newFakeStaffDirectory(staff ...*staffRecord) *fakeStaffDirectory {
+	d := &fakeStaffDirectory{staff: make(map[string]*staffRecord)}
+	for _, s := range staff {
+		d.staff[s.ID] = s
 	}
+	return d
 }
 
-func (r *mockSalaryMemberRepo) GetStaff(_ context.Context, schoolID string, staffID string) (*memberDomain.StaffMember, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.failWith != nil {
-		return nil, r.failWith
+func (d *fakeStaffDirectory) PayrollProfiles(_ context.Context, schoolID string, staffIDs []string) ([]domain.StaffProfile, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.failWith != nil {
+		return nil, d.failWith
 	}
-	s, ok := r.staff[staffID]
-	if !ok || s.SchoolID != schoolID {
-		return nil, memberDomain.ErrStaffNotFound
+	var out []domain.StaffProfile
+	for _, s := range d.staff {
+		if s.SchoolID == schoolID && (len(staffIDs) == 0 || slices.Contains(staffIDs, s.ID)) {
+			out = append(out, domain.StaffProfile{ID: s.ID, FirstName: s.FirstName, LastName: s.LastName, EmployeeCode: s.EmployeeCode})
+		}
 	}
-	return s, nil
+	return out, nil
+}
+
+func (d *fakeStaffDirectory) ApprovedLeaves(context.Context, string, []string, time.Time, time.Time, string) ([]domain.StaffLeave, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return nil, d.failWith
+}
+
+func (d *fakeStaffDirectory) StaffIDByUser(_ context.Context, schoolID string, userID string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.failWith != nil {
+		return "", d.failWith
+	}
+	for _, s := range d.staff {
+		if s.SchoolID == schoolID && s.UserID == userID {
+			return s.ID, nil
+		}
+	}
+	return "", nil
 }
 
 type mockTxRunner struct {
@@ -163,7 +194,7 @@ func (m *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, _ eventbus.Even
 	return nil
 }
 
-func setupSalaryApp(payrollRepo domain.PayrollRepository, memberRepo memberDomain.MemberRepository) *fiber.App {
+func setupSalaryApp(payrollRepo domain.PayrollRepository, staff service.StaffDirectory) *fiber.App {
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		for header, local := range map[string]string{
@@ -179,7 +210,7 @@ func setupSalaryApp(payrollRepo domain.PayrollRepository, memberRepo memberDomai
 	})
 	txs := &mockTxRunner{repo: payrollRepo}
 	outbox := &mockOutboxAppender{}
-	svc := service.NewSalaryService(payrollRepo, memberRepo, txs, outbox)
+	svc := service.NewSalaryService(payrollRepo, staff, txs, outbox)
 	api := app.Group("/api/v1")
 	handler.NewSalaryHTTPHandler(svc).RegisterRoutes(api)
 	return app
@@ -230,19 +261,19 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 		staff2  = "staff-uuid-2"
 	)
 
-	newTestSetup := func() (*mockSalaryPayrollRepo, *mockSalaryMemberRepo, *fiber.App) {
+	newTestSetup := func() (*mockSalaryPayrollRepo, *fakeStaffDirectory, *fiber.App) {
 		payrollRepo := newMockSalaryPayrollRepo()
-		memberRepo := newMockSalaryMemberRepo()
+		memberRepo := newFakeStaffDirectory()
 
 		// Populate staff
-		memberRepo.staff[staff1] = &memberDomain.StaffMember{
+		memberRepo.staff[staff1] = &staffRecord{
 			ID:           staff1,
 			SchoolID:     school1,
 			FirstName:    "Sok",
 			LastName:     "Dara",
 			EmployeeCode: "EMP-001",
 		}
-		memberRepo.staff[staff2] = &memberDomain.StaffMember{
+		memberRepo.staff[staff2] = &staffRecord{
 			ID:           staff2,
 			SchoolID:     school2,
 			FirstName:    "Chea",
@@ -274,7 +305,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			name           string
 			tenantID       string
 			body           any
-			prep           func(pr *mockSalaryPayrollRepo, mr *mockSalaryMemberRepo)
+			prep           func(pr *mockSalaryPayrollRepo, mr *fakeStaffDirectory)
 			wantStatus     int
 			wantSuccess    bool
 			wantErrorSub   string
@@ -353,7 +384,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 					StaffID:    staff1,
 					BaseSalary: 1200.0,
 				},
-				prep: func(pr *mockSalaryPayrollRepo, _ *mockSalaryMemberRepo) {
+				prep: func(pr *mockSalaryPayrollRepo, _ *fakeStaffDirectory) {
 					pr.failWith = errors.New("raw db connection drop: pq socket broken")
 				},
 				wantStatus:     http.StatusInternalServerError,
@@ -393,7 +424,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			name           string
 			tenantID       string
 			query          string
-			prep           func(pr *mockSalaryPayrollRepo, mr *mockSalaryMemberRepo)
+			prep           func(pr *mockSalaryPayrollRepo, mr *fakeStaffDirectory)
 			wantStatus     int
 			wantSuccess    bool
 			wantCount      int
@@ -425,7 +456,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			{
 				name:     "500 Internal Server Error with generic body",
 				tenantID: school1,
-				prep: func(pr *mockSalaryPayrollRepo, _ *mockSalaryMemberRepo) {
+				prep: func(pr *mockSalaryPayrollRepo, _ *fakeStaffDirectory) {
 					pr.failWith = errors.New("underlying postgres connection died")
 				},
 				wantStatus:     http.StatusInternalServerError,
@@ -472,7 +503,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			name           string
 			tenantID       string
 			id             string
-			prep           func(pr *mockSalaryPayrollRepo, mr *mockSalaryMemberRepo)
+			prep           func(pr *mockSalaryPayrollRepo, mr *fakeStaffDirectory)
 			wantStatus     int
 			wantSuccess    bool
 			wantErrorSub   string
@@ -505,7 +536,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 				name:     "500 Internal Server Error with generic body",
 				tenantID: school1,
 				id:       "ss-1",
-				prep: func(pr *mockSalaryPayrollRepo, _ *mockSalaryMemberRepo) {
+				prep: func(pr *mockSalaryPayrollRepo, _ *fakeStaffDirectory) {
 					pr.failWith = errors.New("disk I/O error on table read")
 				},
 				wantStatus:     http.StatusInternalServerError,
@@ -546,7 +577,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			tenantID       string
 			id             string
 			body           any
-			prep           func(pr *mockSalaryPayrollRepo, mr *mockSalaryMemberRepo)
+			prep           func(pr *mockSalaryPayrollRepo, mr *fakeStaffDirectory)
 			wantStatus     int
 			wantSuccess    bool
 			wantErrorSub   string
@@ -612,7 +643,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 				body: service.UpdateSalaryStructureDTO{
 					BaseSalary: 1800.0,
 				},
-				prep: func(pr *mockSalaryPayrollRepo, _ *mockSalaryMemberRepo) {
+				prep: func(pr *mockSalaryPayrollRepo, _ *fakeStaffDirectory) {
 					pr.failWith = errors.New("internal lock acquisition timeout in storage engine")
 				},
 				wantStatus:     http.StatusInternalServerError,
@@ -652,7 +683,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			name           string
 			tenantID       string
 			id             string
-			prep           func(pr *mockSalaryPayrollRepo, mr *mockSalaryMemberRepo)
+			prep           func(pr *mockSalaryPayrollRepo, mr *fakeStaffDirectory)
 			wantStatus     int
 			wantSuccess    bool
 			wantErrorSub   string
@@ -685,7 +716,7 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 				name:     "500 Internal Server Error with generic body",
 				tenantID: school1,
 				id:       "ss-1",
-				prep: func(pr *mockSalaryPayrollRepo, _ *mockSalaryMemberRepo) {
+				prep: func(pr *mockSalaryPayrollRepo, _ *fakeStaffDirectory) {
 					pr.failWith = errors.New("deadlock detected in delete transaction")
 				},
 				wantStatus:     http.StatusInternalServerError,
@@ -719,4 +750,33 @@ func TestSalaryHTTPHandler_TableDriven(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A salary structure is refused with 503 and nothing is written when member-service cannot say
+// whether the staff member exists (ADR-007 T4).
+func TestCreateSalaryStructure_AnswersServiceUnavailableWhenStaffRecordsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	repo := newMockSalaryPayrollRepo()
+	staff := newFakeStaffDirectory(&staffRecord{ID: "st-1", SchoolID: "school-1"})
+	staff.failWith = fmt.Errorf("%w (member-service: connection refused)", domain.ErrStaffDirectoryUnavailable)
+	app := setupSalaryApp(repo, staff)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/salary-structures", strings.NewReader(`{"staff_id":"st-1","base_salary":1000}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-User-ID", "u-admin")
+	req.Header.Set("X-User-Role", "SCHOOL_ADMIN")
+	req.Header.Set("X-Tenant-ID", "school-1")
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	want := `{"success":false,"error":"staff records are temporarily unavailable, please try again"}`
+	if resp.StatusCode != http.StatusServiceUnavailable || string(raw) != want {
+		t.Errorf("answer = %d %s, want 503 %s", resp.StatusCode, raw, want)
+	}
+	if len(repo.structures) != 0 {
+		t.Errorf("structures = %d, want none written", len(repo.structures))
+	}
 }

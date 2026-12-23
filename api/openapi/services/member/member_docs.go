@@ -729,6 +729,77 @@ const docTemplatemember = `{
                 }
             }
         },
+        "/internal/staff/payroll-by-user/{userId}": {
+            "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
+                "description": "Returns the ID of the staff member of the token's school linked to the user, whatever their status\n(TERMINATED included), or an empty staff_id when the user has no staff row there. The school comes\nfrom the service token. Only payroll-service may call it. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Resolve a platform user to their staff ID for payroll, any status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform user ID (from a verified user token)",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.PayrollStaffByUserResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/staff/payroll-profiles": {
             "post": {
                 "security": [
@@ -1518,636 +1589,6 @@ const docTemplatemember = `{
                 }
             }
         },
-        "/payroll-runs": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "List payroll runs",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Filter by status (DRAFT, PENDING_APPROVAL, APPROVED, PAID, CANCELLED)",
-                        "name": "status",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Auto-generates a DRAFT payroll run with one DRAFT payslip per active staff member with an active salary structure, itemizing allowances, standard deductions, and approved unpaid-leave deductions for the period",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Generate a batch payroll run",
-                "parameters": [
-                    {
-                        "description": "Batch generation payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/service.GenerateBatchPayrollRunDTO"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Get a payroll run",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/approve": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Moves a PENDING_APPROVAL run to APPROVED, unlocking the bank disbursement report",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Approve a payroll run",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/cancel": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Voids a DRAFT or PENDING_APPROVAL run and all of its payslips",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Cancel a payroll run",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/disbursement-report": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Exports the batch bank-transfer rows (account holder, account number, bank, net amount) for an APPROVED or PAID payroll run",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Generate the bank disbursement report",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/mark-paid": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Moves an APPROVED run to PAID once the bank disbursement has completed, stamping every payslip's disbursed_at",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Mark a payroll run as paid",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/payslips": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "List a payroll run's payslips",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payroll-runs/{id}/submit": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Moves a DRAFT run to PENDING_APPROVAL, freezing its payslips against further adjustment",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-runs"
-                ],
-                "summary": "Submit a payroll run for approval",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payroll Run ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payslips/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-payslips"
-                ],
-                "summary": "Get a payslip",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payslip ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/payslips/{id}/adjustments": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Appends a one-off line item and recalculates totals; only permitted while the owning payroll run is still DRAFT",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-payslips"
-                ],
-                "summary": "Add a bonus, overtime, or manual adjustment to a payslip",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payslip ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Adjustment payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/service.AddPayslipAdjustmentDTO"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/ptm-appointments/{id}/status": {
             "patch": {
                 "security": [
@@ -2211,284 +1652,6 @@ const docTemplatemember = `{
                     },
                     "409": {
                         "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/salary-structures": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-salary-structures"
-                ],
-                "summary": "List salary structures",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Filter by staff ID",
-                        "name": "staff_id",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Only return active structures",
-                        "name": "active_only",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Creates the recurring base salary, allowances, and standing deductions for a staff member; automatically deactivates any prior active structure for the same staff member",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-salary-structures"
-                ],
-                "summary": "Define a staff member's salary structure",
-                "parameters": [
-                    {
-                        "description": "Salary structure payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/service.CreateSalaryStructureDTO"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/salary-structures/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-salary-structures"
-                ],
-                "summary": "Get a salary structure",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Salary Structure ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            },
-            "put": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-salary-structures"
-                ],
-                "summary": "Update a salary structure",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Salary Structure ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Salary structure payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/service.UpdateSalaryStructureDTO"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            },
-            "delete": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-salary-structures"
-                ],
-                "summary": "Delete a salary structure",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Salary Structure ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2719,107 +1882,6 @@ const docTemplatemember = `{
                     },
                     "409": {
                         "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/staff/payslips": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Lists the authenticated staff member's own payslips from APPROVED or PAID payroll runs only",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-self-service"
-                ],
-                "summary": "List my payslips",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/staff/payslips/{id}": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Returns a single payslip of the authenticated staff member from an APPROVED or PAID payroll run; any other payslip answers 404",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "payroll-self-service"
-                ],
-                "summary": "Get one of my payslips",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Payslip ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4338,68 +3400,6 @@ const docTemplatemember = `{
         }
     },
     "definitions": {
-        "domain.AllowanceItem": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/domain.AllowanceType"
-                }
-            }
-        },
-        "domain.AllowanceType": {
-            "type": "string",
-            "enum": [
-                "HOUSING",
-                "TRANSPORT",
-                "MEDICAL",
-                "OTHER"
-            ],
-            "x-enum-varnames": [
-                "AllowanceHousing",
-                "AllowanceTransport",
-                "AllowanceMedical",
-                "AllowanceOther"
-            ]
-        },
-        "domain.DeductionItem": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "description": "currency amount, or percentage points if IsPercentage",
-                    "type": "number"
-                },
-                "is_percentage": {
-                    "type": "boolean"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/domain.DeductionType"
-                }
-            }
-        },
-        "domain.DeductionType": {
-            "type": "string",
-            "enum": [
-                "TAX",
-                "SOCIAL_SECURITY",
-                "PENSION",
-                "OTHER"
-            ],
-            "x-enum-varnames": [
-                "DeductionTax",
-                "DeductionSocialSecurity",
-                "DeductionPension",
-                "DeductionOther"
-            ]
-        },
         "domain.EmergencyContact": {
             "type": "object",
             "properties": {
@@ -4523,39 +3523,6 @@ const docTemplatemember = `{
                     "type": "string"
                 }
             }
-        },
-        "domain.PayslipLineItemCategory": {
-            "type": "string",
-            "enum": [
-                "ALLOWANCE",
-                "DEDUCTION",
-                "UNPAID_LEAVE",
-                "BONUS",
-                "OVERTIME",
-                "ADJUSTMENT",
-                "DEDUCTION_SHORTFALL"
-            ],
-            "x-enum-comments": {
-                "LineItemAdjustment": "manual correction, positive or negative"
-            },
-            "x-enum-descriptions": [
-                "",
-                "",
-                "",
-                "",
-                "",
-                "manual correction, positive or negative",
-                ""
-            ],
-            "x-enum-varnames": [
-                "LineItemAllowance",
-                "LineItemDeduction",
-                "LineItemUnpaidLeave",
-                "LineItemBonus",
-                "LineItemOvertime",
-                "LineItemAdjustment",
-                "LineItemDeductionShortfall"
-            ]
         },
         "domain.PortalStudent": {
             "type": "object",
@@ -4835,6 +3802,14 @@ const docTemplatemember = `{
                 }
             }
         },
+        "handler.PayrollStaffByUserResponse": {
+            "type": "object",
+            "properties": {
+                "staff_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.StaffByUserResponse": {
             "type": "object",
             "properties": {
@@ -4906,26 +3881,6 @@ const docTemplatemember = `{
                 "meta": {},
                 "success": {
                     "type": "boolean"
-                }
-            }
-        },
-        "service.AddPayslipAdjustmentDTO": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "description": "positive adds to net pay; ADJUSTMENT may be negative",
-                    "type": "number"
-                },
-                "category": {
-                    "description": "BONUS, OVERTIME, or ADJUSTMENT",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/domain.PayslipLineItemCategory"
-                        }
-                    ]
-                },
-                "name": {
-                    "type": "string"
                 }
             }
         },
@@ -5130,32 +4085,6 @@ const docTemplatemember = `{
                 }
             }
         },
-        "service.CreateSalaryStructureDTO": {
-            "type": "object",
-            "properties": {
-                "allowances": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/domain.AllowanceItem"
-                    }
-                },
-                "base_salary": {
-                    "type": "number"
-                },
-                "deductions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/domain.DeductionItem"
-                    }
-                },
-                "effective_from": {
-                    "type": "string"
-                },
-                "staff_id": {
-                    "type": "string"
-                }
-            }
-        },
         "service.CreateStaffDTO": {
             "type": "object",
             "properties": {
@@ -5202,30 +4131,6 @@ const docTemplatemember = `{
                     "$ref": "#/definitions/domain.StaffRole"
                 },
                 "subject_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "service.GenerateBatchPayrollRunDTO": {
-            "type": "object",
-            "properties": {
-                "generated_by_user_id": {
-                    "type": "string"
-                },
-                "period_end": {
-                    "type": "string"
-                },
-                "period_label": {
-                    "type": "string"
-                },
-                "period_start": {
-                    "type": "string"
-                },
-                "staff_ids": {
-                    "description": "empty = every ACTIVE staff member",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -5343,32 +4248,6 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/domain.LeaveRequestStatus"
                         }
                     ]
-                }
-            }
-        },
-        "service.UpdateSalaryStructureDTO": {
-            "type": "object",
-            "properties": {
-                "allowances": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/domain.AllowanceItem"
-                    }
-                },
-                "base_salary": {
-                    "type": "number"
-                },
-                "deductions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/domain.DeductionItem"
-                    }
-                },
-                "effective_from": {
-                    "type": "string"
-                },
-                "is_active": {
-                    "type": "boolean"
                 }
             }
         },

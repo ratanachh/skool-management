@@ -27,7 +27,7 @@ func (r *PostgresPayrollRepository) CreatePayrollRun(ctx context.Context, run *d
 	)
 	if err != nil {
 		// 23505: the partial unique index on the label; 23P01: the exclusion constraint on the dates
-		// (migrations/member/000007). Either means a second active run for the same period.
+		// (migrations/payroll/000001). Either means a second active run for the same period.
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23P01") {
 			return domain.ErrPayrollRunAlreadyExists
@@ -126,7 +126,7 @@ func (r *PostgresPayrollRepository) UpdatePayrollRun(ctx context.Context, run *d
 
 // LockPayrollPeriods takes a transaction-scoped advisory lock keyed by school, so two run
 // creations of one school check for overlapping periods and insert one after the other. The
-// exclusion constraint on payroll_runs (migrations/member/000007) is the database backstop.
+// exclusion constraint on payroll_runs (migrations/payroll/000001) is the database backstop.
 func (r *PostgresPayrollRepository) LockPayrollPeriods(ctx context.Context, schoolID string) error {
 	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('payroll_runs:' || $1::text, 0))`, schoolID); err != nil {
 		return fmt.Errorf("failed to lock payroll periods: %w", err)

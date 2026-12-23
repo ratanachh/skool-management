@@ -235,6 +235,7 @@ type ServicesConfig struct {
 	FinanceService      ServiceEndpoint `mapstructure:"finance_service"`
 	AssetService        ServiceEndpoint `mapstructure:"asset_service"`
 	BillingService      ServiceEndpoint `mapstructure:"billing_service"`
+	PayrollService      ServiceEndpoint `mapstructure:"payroll_service"`
 }
 
 // LoadDotEnv loads .env the same way LoadConfig does (see its own first step), without pulling
@@ -413,6 +414,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.billing_service.host", "BILLING_SERVICE_HOST", "SERVICES_BILLING_SERVICE_HOST")
 	_ = v.BindEnv("services.billing_service.url", "BILLING_SERVICE_URL", "SERVICES_BILLING_SERVICE_URL")
 	_ = v.BindEnv("services.billing_service.port", "BILLING_SERVICE_PORT")
+	_ = v.BindEnv("services.payroll_service.host", "PAYROLL_SERVICE_HOST", "SERVICES_PAYROLL_SERVICE_HOST")
+	_ = v.BindEnv("services.payroll_service.url", "PAYROLL_SERVICE_URL", "SERVICES_PAYROLL_SERVICE_URL")
+	_ = v.BindEnv("services.payroll_service.port", "PAYROLL_SERVICE_PORT")
 	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
 	_ = v.BindEnv("webpush.vapid_private_key", "WEBPUSH_VAPID_PRIVATE_KEY")
 	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
@@ -474,6 +478,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	// 8091: 8089 is payroll-service's and 8090 Zitadel's API on the host.
 	v.SetDefault("services.billing_service.host", "127.0.0.1")
 	v.SetDefault("services.billing_service.port", 8091)
+	v.SetDefault("services.payroll_service.host", "127.0.0.1")
+	// 8090 is zitadel-api's host port.
+	v.SetDefault("services.payroll_service.port", 8089)
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
@@ -544,6 +551,13 @@ func LoadConfig(serviceName string) (*Config, error) {
 		}
 		if billingDB := os.Getenv("BILLING_DATABASE_URL"); billingDB != "" {
 			cfg.Database.URL = billingDB
+		}
+	case "payroll-service":
+		if cfg.Services.PayrollService.Port != 0 {
+			cfg.Port = cfg.Services.PayrollService.Port
+		}
+		if payrollDB := os.Getenv("PAYROLL_DATABASE_URL"); payrollDB != "" {
+			cfg.Database.URL = payrollDB
 		}
 	}
 
@@ -618,7 +632,7 @@ func (c *Config) Validate(serviceName ...string) error {
 	// with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
 	switch sName {
 	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
-		"assessment-service", "notification-service", "finance-service", "asset-service", "billing-service":
+		"assessment-service", "notification-service", "finance-service", "asset-service", "payroll-service", "billing-service":
 		missing = append(missing, c.identityKeyProblems(sName)...)
 		missing = append(missing, c.serviceTokenKeyProblems(sName)...)
 	}

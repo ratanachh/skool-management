@@ -21,6 +21,8 @@ const (
 	ServiceAsset ServiceName = "asset"
 	// ServiceBilling is billing-service: platform plans, coupons, subscriptions, invoices (ADR-007).
 	ServiceBilling ServiceName = "billing"
+	// ServicePayroll is payroll-service: salary structures, payroll runs and payslips (ADR-007).
+	ServicePayroll ServiceName = "payroll"
 
 	// ServiceParentChildren marks the "/parent/children/*" prefix, whose target depends on the
 	// sub-resource segment (see RoutingService.TargetFor).
@@ -60,6 +62,9 @@ var routeTable = []Route{
 	{"/billing", ServiceBilling},
 	{"/academic", ServiceAcademic},
 	{"/members", ServiceMember},
+	// A staff member's own payslips are payroll's; this prefix must come before "/staff", which
+	// the gateway would otherwise send to member-service.
+	{"/staff/payslips", ServicePayroll},
 	{"/staff", ServiceMember},
 	{"/students", ServiceMember},
 	{"/guardians", ServiceMember},
@@ -88,10 +93,10 @@ var routeTable = []Route{
 	{"/payments", ServiceFinance},
 	{"/finance-reports", ServiceFinance},
 
-	// Payroll lives in member-service ("/staff/payslips" rides the "/staff" prefix above).
-	{"/salary-structures", ServiceMember},
-	{"/payroll-runs", ServiceMember},
-	{"/payslips", ServiceMember},
+	// Payroll is payroll-service (ADR-007), with "/staff/payslips" above.
+	{"/salary-structures", ServicePayroll},
+	{"/payroll-runs", ServicePayroll},
+	{"/payslips", ServicePayroll},
 
 	// Student Portal: identity/leave-requests -> member, attendance/homework/exams/report-cards ->
 	// assessment, fee invoices -> finance. Ownership is verified in each service, never trusted
@@ -134,6 +139,7 @@ func NewRoutingService(cfg *config.Config) *RoutingService {
 		ServiceFinance:      cfg.Services.FinanceService.TargetURL("127.0.0.1", 8087),
 		ServiceAsset:        cfg.Services.AssetService.TargetURL("127.0.0.1", 8088),
 		ServiceBilling:      cfg.Services.BillingService.TargetURL("127.0.0.1", 8091),
+		ServicePayroll:      cfg.Services.PayrollService.TargetURL("127.0.0.1", 8089),
 	}}
 }
 
@@ -169,7 +175,7 @@ func (s *RoutingService) TargetFor(route Route, path string) string {
 
 // Services lists every concrete downstream service the gateway forwards to.
 func (s *RoutingService) Services() []ServiceName {
-	return []ServiceName{ServiceAuth, ServiceTenant, ServiceAcademic, ServiceMember, ServiceAssessment, ServiceNotification, ServiceFinance, ServiceAsset, ServiceBilling}
+	return []ServiceName{ServiceAuth, ServiceTenant, ServiceAcademic, ServiceMember, ServiceAssessment, ServiceNotification, ServiceFinance, ServiceAsset, ServicePayroll, ServiceBilling}
 }
 
 // childSubResource extracts the path SEGMENT immediately following "/children/:studentId/" (empty

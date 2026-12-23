@@ -14,7 +14,7 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/google/uuid"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
-	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	payrollMigrations "github.com/ratanachh/skool-management/migrations/payroll"
 )
 
 // TestPayrollIntegration_ParallelGenerateForOnePeriod forces two generate requests past the
@@ -295,13 +295,14 @@ func TestPayrollRunRepository_ActivePeriodsCannotOverlap(t *testing.T) {
 	}
 }
 
-// TestPayrollMigration_PeriodOverlapUpAndDown rolls the overlap migration back and applies it
-// again: down restores the old label-only constraint, up brings back the partial label index
-// and the exclusion constraint.
-func TestPayrollMigration_PeriodOverlapUpAndDown(t *testing.T) {
+// TestPayrollMigration_TablesAndRunOverlapGuardsUpAndDown rolls payroll-service's migrations all
+// the way down and up again: down leaves no payroll table, up brings back the partial label index
+// and the exclusion constraint of member 000007, without member's old label-only constraint and
+// without a foreign key to a staff table this database does not have.
+func TestPayrollMigration_TablesAndRunOverlapGuardsUpAndDown(t *testing.T) {
 	e := newPayrollEnv(t)
 	ctx := context.Background()
-	src, err := iofs.New(memberMigrations.MigrationFiles, ".")
+	src, err := iofs.New(payrollMigrations.MigrationFiles, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,36 +311,46 @@ func TestPayrollMigration_PeriodOverlapUpAndDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = m.Close() })
-	exists := func(sql string, name string) bool {
+	count := func(sql string, args ...any) int {
 		t.Helper()
 		var n int
-		if err := e.pool.QueryRow(ctx, sql, name).Scan(&n); err != nil {
+		if err := e.pool.QueryRow(ctx, sql, args...).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		return n == 1
+		return n
 	}
+	tables := `SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('salary_structures', 'payroll_runs', 'payslips')`
 	constraint := `SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'payroll_runs'::regclass AND conname = $1`
 	index := `SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'payroll_runs' AND indexname = $1`
-	assertUp := func(up bool) {
+	staffKeys := `SELECT COUNT(*) FROM pg_constraint WHERE contype = 'f' AND conrelid IN ('salary_structures'::regclass, 'payslips'::regclass)
+		AND confrelid <> 'payroll_runs'::regclass`
+	assertUp := func() {
 		t.Helper()
-		if exists(constraint, "ex_payroll_run_active_period") != up || exists(index, "uq_payroll_run_active_label") != up {
-			t.Errorf("exclusion constraint and partial label index present = %v, want %v", !up, up)
+		if count(tables) != 3 {
+			t.Fatalf("payroll tables = %d, want 3", count(tables))
 		}
-		if exists(constraint, "uq_payroll_run_period") == up {
-			t.Errorf("old label-only constraint present = %v, want %v", up, !up)
+		if count(constraint, "ex_payroll_run_active_period") != 1 || count(index, "uq_payroll_run_active_label") != 1 {
+			t.Error("exclusion constraint or partial label index missing")
+		}
+		if count(constraint, "uq_payroll_run_period") != 0 {
+			t.Error("member's old label-only constraint is present")
+		}
+		if n := count(staffKeys); n != 0 {
+			t.Errorf("foreign keys out of payroll's tables = %d, want 0", n)
 		}
 	}
 
-	assertUp(true)
-	// Migrate to version 6 (below 000007) and back up, whatever later migrations exist.
-	if err := m.Migrate(6); err != nil {
+	assertUp()
+	if err := m.Down(); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	assertUp(false)
+	if n := count(tables); n != 0 {
+		t.Errorf("payroll tables after down = %d, want 0", n)
+	}
 	if err := m.Up(); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
-	assertUp(true)
+	assertUp()
 }
 
 // TestPayrollIntegration_ManyParallelGeneratesShareASmallPool sends ten generate requests for

@@ -233,6 +233,8 @@ services:
       ASSET_SERVICE_HOST: asset-service
       # Platform billing (plans, coupons, subscriptions, invoices) is served by billing-service.
       BILLING_SERVICE_HOST: billing-service
+      # Salary structures, payroll runs and payslips (ADR-007).
+      PAYROLL_SERVICE_HOST: payroll-service
     volumes:
       - ./zitadel-shared:/shared:ro
     # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
@@ -598,6 +600,41 @@ services:
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  payroll-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.payroll
+    container_name: skool_payroll_service
+    ports:
+      # 8090 is zitadel-api's.
+      - "127.0.0.1:8089:8089"
+    environment:
+      PORT: 8089
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Reads staff payroll profiles, approved leaves and payroll staff-by-user from member-service with its
+      # own key (pkg/servicetoken). Dev value only; generate real ones with `make service-keys`.
+      SERVICE_TOKEN_KEY_PAYROLL_SERVICE: ${SERVICE_TOKEN_KEY_PAYROLL_SERVICE:-MV74AQ7c8i7qL+sRzdxDnhxPvKXNm24N+u5Cztzqyac=}
+      GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      MEMBER_SERVICE_HOST: member-service
+      # Its own database on the shared server (decision 016 Q2), created by postgres/init-databases.sh.
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_payroll?sslmode=disable
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8089/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5

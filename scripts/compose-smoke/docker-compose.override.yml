@@ -69,3 +69,7 @@ services:
   billing-service:
     container_name: !reset null
     ports: !reset []
+
+  payroll-service:
+    container_name: !reset null
+    ports: !reset []

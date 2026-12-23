@@ -38,18 +38,31 @@ func TestProxyRoutesDispatchToOwningService(t *testing.T) {
 	defer assessment.Close()
 	defer finance.Close()
 	defer billing.Close()
+	member, assessment, finance, payroll := backend("member"), backend("assessment"), backend("finance"), backend("payroll")
+	defer member.Close()
+	defer assessment.Close()
+	defer finance.Close()
+	defer payroll.Close()
 
 	cfg := &config.Config{}
 	cfg.Services.MemberService.URL = member.URL
 	cfg.Services.AssessmentService.URL = assessment.URL
 	cfg.Services.FinanceService.URL = finance.URL
 	cfg.Services.BillingService.URL = billing.URL
+	cfg.Services.PayrollService.URL = payroll.URL
 	app := fiber.New()
 	routing := service.NewRoutingService(cfg)
 	handler.RegisterProxyRoutes(app.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
 
 	tests := map[string]string{
-		"/api/v1/payroll-runs/r1":                   "member:/api/v1/payroll-runs/r1",
+		"/api/v1/payroll-runs/r1":                   "payroll:/api/v1/payroll-runs/r1",
+		"/api/v1/salary-structures":                 "payroll:/api/v1/salary-structures",
+		"/api/v1/payslips/p1/adjustments":           "payroll:/api/v1/payslips/p1/adjustments",
+		"/api/v1/staff/payslips":                    "payroll:/api/v1/staff/payslips",
+		"/api/v1/staff/payslips/p1":                 "payroll:/api/v1/staff/payslips/p1",
+		"/api/v1/staff/payslipsx":                   "member:/api/v1/staff/payslipsx",
+		"/api/v1/staff/st-1":                        "member:/api/v1/staff/st-1",
+		"/api/v1/staff":                             "member:/api/v1/staff",
 		"/api/v1/parent/children/s1/attendance":     "assessment:/api/v1/parent/children/s1/attendance",
 		"/api/v1/parent/children/s1/invoices":       "finance:/api/v1/parent/children/s1/invoices",
 		"/api/v1/parent/children/s1/leave-requests": "member:/api/v1/parent/children/s1/leave-requests",

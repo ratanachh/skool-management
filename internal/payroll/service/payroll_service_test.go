@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/apperr"
@@ -110,6 +110,17 @@ func (f *fakePayrollRepo) DeleteSalaryStructure(_ context.Context, schoolID stri
 		return nil
 	}
 	return domain.ErrSalaryStructureNotFound
+}
+func (f *fakePayrollRepo) EndActiveSalaryStructures(_ context.Context, schoolID string, staffID string) ([]*domain.SalaryStructure, error) {
+	var ended []*domain.SalaryStructure
+	for _, s := range f.salaries {
+		if s.SchoolID == schoolID && s.StaffID == staffID && s.IsActive {
+			s.IsActive = false
+			c := *s
+			ended = append(ended, &c)
+		}
+	}
+	return ended, nil
 }
 func (f *fakePayrollRepo) CreatePayrollRun(_ context.Context, run *domain.PayrollRun) error {
 	c := *run
@@ -215,46 +226,77 @@ func (f *fakePayrollRepo) UpdatePayslip(_ context.Context, p *domain.Payslip) er
 	return nil
 }
 
-// fakeMemberRepo embeds the interface so only the methods payroll uses need implementing.
-type fakeMemberRepo struct {
-	memberDomain.MemberRepository
-	staff  []*memberDomain.StaffMember
-	leaves []*memberDomain.StaffLeave
+// fakeStaff is a staff member of member-service, as the fake directory holds it.
+type fakeStaff struct {
+	ID, SchoolID, UserID, FirstName, LastName, EmployeeCode string
+	BankAccountNumber, BankName                             string
+	Status                                                  string
 }
 
-func (f *fakeMemberRepo) GetStaff(_ context.Context, schoolID string, id string) (*memberDomain.StaffMember, error) {
-	for _, s := range f.staff {
-		if s.SchoolID == schoolID && s.ID == id {
-			return s, nil
-		}
-	}
-	return nil, errors.New("staff not found")
+// fakeLeave is a leave of member-service, as the fake directory holds it.
+type fakeLeave struct {
+	SchoolID, StaffID, LeaveType, Status string
+	StartDate, EndDate                   time.Time
 }
-func (f *fakeMemberRepo) ListStaff(_ context.Context, schoolID string, _ string, _ string, _ string, status string) ([]*memberDomain.StaffMember, error) {
-	var out []*memberDomain.StaffMember
+
+// fakeStaffDirectory answers like member-service's internal payroll routes: the school's staff
+// only, every ACTIVE one for no IDs, APPROVED leaves of the type that overlap the range. With err
+// set it fails every call, as an unreachable member-service does.
+type fakeStaffDirectory struct {
+	staff  []*fakeStaff
+	leaves []*fakeLeave
+	err    error
+	calls  int
+}
+
+func (f *fakeStaffDirectory) PayrollProfiles(_ context.Context, schoolID string, staffIDs []string) ([]domain.StaffProfile, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []domain.StaffProfile
 	for _, s := range f.staff {
-		if s.SchoolID == schoolID && (status == "" || string(s.Status) == status) {
-			out = append(out, s)
+		named := slices.Contains(staffIDs, s.ID)
+		if s.SchoolID != schoolID || (len(staffIDs) > 0 && !named) || (len(staffIDs) == 0 && s.Status != "ACTIVE") {
+			continue
 		}
+		out = append(out, domain.StaffProfile{ID: s.ID, FirstName: s.FirstName, LastName: s.LastName, EmployeeCode: s.EmployeeCode,
+			BankAccountNumber: s.BankAccountNumber, BankName: s.BankName})
 	}
 	return out, nil
 }
-func (f *fakeMemberRepo) GetStaffByUserID(_ context.Context, schoolID string, userID string) (*memberDomain.StaffMember, error) {
-	for _, s := range f.staff {
-		if s.SchoolID == schoolID && s.UserID == userID {
-			return s, nil
-		}
+
+func (f *fakeStaffDirectory) ApprovedLeaves(_ context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType string) ([]domain.StaffLeave, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
 	}
-	return nil, errors.New("staff not found")
-}
-func (f *fakeMemberRepo) ListLeaves(_ context.Context, schoolID string, staffID string, status string) ([]*memberDomain.StaffLeave, error) {
-	var out []*memberDomain.StaffLeave
+	if len(staffIDs) == 0 {
+		return nil, errors.New("member-service refuses a leave lookup without staff IDs")
+	}
+	var out []domain.StaffLeave
 	for _, l := range f.leaves {
-		if l.SchoolID == schoolID && l.StaffID == staffID && string(l.Status) == status {
-			out = append(out, l)
+		if l.SchoolID == schoolID && slices.Contains(staffIDs, l.StaffID) && l.Status == "APPROVED" &&
+			(leaveType == "" || l.LeaveType == leaveType) &&
+			// memberclient sends the range as calendar dates in the times' own zone.
+			l.EndDate.Format(time.DateOnly) >= from.Format(time.DateOnly) && l.StartDate.Format(time.DateOnly) <= to.Format(time.DateOnly) {
+			out = append(out, domain.StaffLeave{StaffID: l.StaffID, LeaveType: l.LeaveType, StartDate: l.StartDate, EndDate: l.EndDate})
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeStaffDirectory) StaffIDByUser(_ context.Context, schoolID string, userID string) (string, error) {
+	f.calls++
+	if f.err != nil {
+		return "", f.err
+	}
+	for _, s := range f.staff {
+		if s.SchoolID == schoolID && s.UserID == userID && s.Status != "TERMINATED" {
+			return s.ID, nil
+		}
+	}
+	return "", nil
 }
 
 const school = "school-1"
@@ -263,7 +305,7 @@ func day(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
 
 type fixture struct {
 	repo    *fakePayrollRepo
-	members *fakeMemberRepo
+	members *fakeStaffDirectory
 	outbox  *fakeOutboxAppender
 	salary  *service.SalaryService
 	payroll *service.PayrollService
@@ -272,11 +314,11 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	repo := newFakePayrollRepo()
-	members := &fakeMemberRepo{staff: []*memberDomain.StaffMember{
-		{ID: "st-1", SchoolID: school, UserID: "u-1", FirstName: "Ann", LastName: "Lee", Status: memberDomain.StaffStatusActive, BankAccountNumber: "111", BankName: "Demo Bank"},
-		{ID: "st-2", SchoolID: school, UserID: "u-2", FirstName: "Bob", LastName: "Ray", Status: memberDomain.StaffStatusActive},
-		{ID: "st-3", SchoolID: school, UserID: "u-3", FirstName: "Cy", LastName: "Old", Status: memberDomain.StaffStatusTerminated},
-		{ID: "st-x", SchoolID: "other", UserID: "u-x", FirstName: "Out", LastName: "Sider", Status: memberDomain.StaffStatusActive},
+	members := &fakeStaffDirectory{staff: []*fakeStaff{
+		{ID: "st-1", SchoolID: school, UserID: "u-1", FirstName: "Ann", LastName: "Lee", Status: "ACTIVE", BankAccountNumber: "111", BankName: "Demo Bank"},
+		{ID: "st-2", SchoolID: school, UserID: "u-2", FirstName: "Bob", LastName: "Ray", Status: "ACTIVE"},
+		{ID: "st-3", SchoolID: school, UserID: "u-3", FirstName: "Cy", LastName: "Old", Status: "TERMINATED"},
+		{ID: "st-x", SchoolID: "other", UserID: "u-x", FirstName: "Out", LastName: "Sider", Status: "ACTIVE"},
 	}}
 	outboxMock := &fakeOutboxAppender{}
 	txs := &fakeTxRunner{repo: repo}
@@ -308,10 +350,10 @@ func TestPayrollService_GenerateBatch(t *testing.T) {
 	// st-2 has no salary structure -> skipped; st-3 terminated -> not targeted
 
 	// 10 days of approved unpaid leave overlapping (5 days before period start are clipped): Aug 26 - Sep 5 => 5 days in period
-	f.members.leaves = []*memberDomain.StaffLeave{
-		{SchoolID: school, StaffID: "st-1", LeaveType: memberDomain.LeaveTypeUnpaid, Status: memberDomain.LeaveStatusApproved,
+	f.members.leaves = []*fakeLeave{
+		{SchoolID: school, StaffID: "st-1", LeaveType: "UNPAID", Status: "APPROVED",
 			StartDate: time.Date(2026, 8, 26, 0, 0, 0, 0, time.UTC), EndDate: day(5)},
-		{SchoolID: school, StaffID: "st-1", LeaveType: memberDomain.LeaveTypeSick, Status: memberDomain.LeaveStatusApproved, StartDate: day(10), EndDate: day(12)},
+		{SchoolID: school, StaffID: "st-1", LeaveType: "SICK", Status: "APPROVED", StartDate: day(10), EndDate: day(12)},
 	}
 
 	res, err := f.payroll.GenerateBatchPayrollRun(ctx, school, service.GenerateBatchPayrollRunDTO{
@@ -698,8 +740,8 @@ func TestPayrollService_GenerateBatch_MoneyInCents(t *testing.T) {
 			f := newFixture(t)
 			f.giveStructure(t, "st-1", tt.base, tt.allowances, tt.deductions)
 			if tt.leaveDays > 0 {
-				f.members.leaves = []*memberDomain.StaffLeave{{SchoolID: school, StaffID: "st-1", LeaveType: memberDomain.LeaveTypeUnpaid,
-					Status: memberDomain.LeaveStatusApproved, StartDate: day(10), EndDate: day(10 + tt.leaveDays - 1)}}
+				f.members.leaves = []*fakeLeave{{SchoolID: school, StaffID: "st-1", LeaveType: "UNPAID",
+					Status: "APPROVED", StartDate: day(10), EndDate: day(10 + tt.leaveDays - 1)}}
 			}
 			_, slips := f.generate(t, "September 2026")
 			p := slips[0]
@@ -1147,5 +1189,114 @@ func TestPayrollService_DisbursementReport_CarriesDeductionShortfall(t *testing.
 		if got := [2]int64{cents(e.NetAmount), cents(e.DeductionShortfall)}; got != want[e.StaffID] {
 			t.Errorf("%s net/shortfall = %v cents, want %v", e.StaffID, got, want[e.StaffID])
 		}
+	}
+}
+
+// When member-service cannot answer, no payroll run is generated and nothing is written, and a
+// staff member's own payslips are not answered (ADR-007 T4).
+func TestPayrollService_FailsClosedWhenStaffRecordsAreUnavailable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		call func(ctx context.Context, f *fixture) error
+	}{
+		{name: "generate for every active staff member", call: func(ctx context.Context, f *fixture) error {
+			_, err := f.payroll.GenerateBatchPayrollRun(ctx, school, service.GenerateBatchPayrollRunDTO{PeriodLabel: "Sep", PeriodStart: day(1), PeriodEnd: day(30)})
+			return err
+		}},
+		{name: "generate for named staff", call: func(ctx context.Context, f *fixture) error {
+			_, err := f.payroll.GenerateBatchPayrollRun(ctx, school, service.GenerateBatchPayrollRunDTO{PeriodLabel: "Sep", PeriodStart: day(1), PeriodEnd: day(30), StaffIDs: []string{"st-1"}})
+			return err
+		}},
+		{name: "list my payslips", call: func(ctx context.Context, f *fixture) error {
+			_, err := f.payroll.GetMyPayslips(ctx, school, "u-1")
+			return err
+		}},
+		{name: "read my payslip", call: func(ctx context.Context, f *fixture) error {
+			_, err := f.payroll.GetMyPayslip(ctx, school, "u-1", "slip-1")
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.giveSalary(t, "st-1", 1000)
+			eventsBefore := len(f.outbox.events())
+			f.members.err = domain.ErrStaffDirectoryUnavailable
+
+			if err := tt.call(context.Background(), f); !errors.Is(err, domain.ErrStaffDirectoryUnavailable) {
+				t.Fatalf("err = %v, want ErrStaffDirectoryUnavailable", err)
+			}
+			if len(f.repo.runs) != 0 || len(f.repo.payslips) != 0 || len(f.outbox.events()) != eventsBefore {
+				t.Errorf("wrote %d runs, %d payslips, %d events, want none", len(f.repo.runs), len(f.repo.payslips), len(f.outbox.events())-eventsBefore)
+			}
+		})
+	}
+}
+
+// Leave fails the same way when only the leave lookup is down: the run is not generated.
+func TestPayrollService_GenerateFailsClosedWhenLeaveRecordsAreUnavailable(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.giveSalary(t, "st-1", 1000)
+	leavesDown := &leaveLookupDown{fakeStaffDirectory: f.members}
+	svc := service.NewPayrollService(f.repo, leavesDown, &fakeTxRunner{repo: f.repo}, f.outbox)
+
+	_, err := svc.GenerateBatchPayrollRun(context.Background(), school, service.GenerateBatchPayrollRunDTO{PeriodLabel: "Sep", PeriodStart: day(1), PeriodEnd: day(30)})
+	if !errors.Is(err, domain.ErrStaffDirectoryUnavailable) {
+		t.Fatalf("err = %v, want ErrStaffDirectoryUnavailable", err)
+	}
+	if len(f.repo.runs) != 0 || len(f.repo.payslips) != 0 {
+		t.Errorf("wrote %d runs and %d payslips, want none", len(f.repo.runs), len(f.repo.payslips))
+	}
+}
+
+type leaveLookupDown struct{ *fakeStaffDirectory }
+
+func (leaveLookupDown) ApprovedLeaves(context.Context, string, []string, time.Time, time.Time, string) ([]domain.StaffLeave, error) {
+	return nil, domain.ErrStaffDirectoryUnavailable
+}
+
+// A school with no active staff gets an empty run without a leave lookup, which member-service
+// refuses without staff IDs.
+func TestPayrollService_GenerateForNoActiveStaffAsksNoLeave(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.members.staff = nil
+
+	res, err := f.payroll.GenerateBatchPayrollRun(context.Background(), school, service.GenerateBatchPayrollRunDTO{PeriodLabel: "Sep", PeriodStart: day(1), PeriodEnd: day(30)})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if res.PayslipsCreated != 0 || f.members.calls != 1 {
+		t.Errorf("payslips = %d, directory calls = %d, want 0 and 1 (profiles only)", res.PayslipsCreated, f.members.calls)
+	}
+}
+
+// A period given with a time zone offset still counts the unpaid leave days it covers, as when
+// payroll read member-service's leave table itself: the lookup asks a day wider than the period's
+// calendar dates and payroll clips to the exact period.
+func TestPayrollService_GenerateCountsUnpaidLeaveOfAPeriodWithAnOffset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.giveSalary(t, "st-1", 3000)
+	minus5 := time.FixedZone("-05", -5*3600)
+	// Sep 30 23:00 -05 is Oct 1 04:00 UTC: a leave from Oct 1 (UTC dates) covers the period's last hours.
+	f.members.leaves = []*fakeLeave{{SchoolID: school, StaffID: "st-1", LeaveType: "UNPAID", Status: "APPROVED",
+		StartDate: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)}}
+
+	res, err := f.payroll.GenerateBatchPayrollRun(context.Background(), school, service.GenerateBatchPayrollRunDTO{
+		PeriodLabel: "Sep", PeriodStart: time.Date(2026, 9, 1, 0, 0, 0, 0, minus5), PeriodEnd: time.Date(2026, 9, 30, 23, 0, 0, 0, minus5),
+	})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	slips, err := f.payroll.ListPayslipsByRun(context.Background(), school, res.Run.ID)
+	if err != nil || len(slips) != 1 {
+		t.Fatalf("payslips = %v (%v), want one", slips, err)
+	}
+	if slips[0].UnpaidLeaveDays != 1 {
+		t.Errorf("unpaid leave days = %d, want 1 (Oct 1, clipped to the period's end)", slips[0].UnpaidLeaveDays)
 	}
 }

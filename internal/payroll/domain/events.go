@@ -1,7 +1,7 @@
 package domain
 
-// Event type names published by payroll (hosted in member-service, sharing its database and
-// outbox_events table — see migrations/member/000006). Framework-free, no eventbus/pgx imports.
+// Event type names published by payroll-service through its own outbox_events table
+// (migrations/payroll/000002) on PAYROLL_EVENTS. Framework-free, no eventbus/pgx imports.
 const (
 	EventSalaryStructureCreated = "payroll.salary_structure.created.v1"
 	EventSalaryStructureUpdated = "payroll.salary_structure.updated.v1"

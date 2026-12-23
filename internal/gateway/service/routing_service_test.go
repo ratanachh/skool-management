@@ -143,14 +143,18 @@ func TestRoutingService_StaticRoutes(t *testing.T) {
 	svc := service.NewRoutingService(cfg)
 
 	want := map[string]string{
-		"/payroll-runs":  "http://127.0.0.1:9999",
-		"/invoices":      "http://127.0.0.1:8087",
-		"/auth":          "http://127.0.0.1:8081",
-		"/plans":         "http://127.0.0.1:8091",
-		"/coupons":       "http://127.0.0.1:8091",
-		"/subscriptions": "http://127.0.0.1:8091",
-		"/billing":       "http://127.0.0.1:8091",
-		"/assets":        "http://127.0.0.1:8088",
+		"/staff":             "http://127.0.0.1:9999",
+		"/payroll-runs":      "http://127.0.0.1:8089",
+		"/salary-structures": "http://127.0.0.1:8089",
+		"/payslips":          "http://127.0.0.1:8089",
+		"/staff/payslips":    "http://127.0.0.1:8089",
+		"/invoices":          "http://127.0.0.1:8087",
+		"/auth":              "http://127.0.0.1:8081",
+		"/plans":             "http://127.0.0.1:8091",
+		"/coupons":           "http://127.0.0.1:8091",
+		"/subscriptions":     "http://127.0.0.1:8091",
+		"/billing":           "http://127.0.0.1:8091",
+		"/assets":            "http://127.0.0.1:8088",
 	}
 	seen := map[string]bool{}
 	for _, r := range svc.Routes() {

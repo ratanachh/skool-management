@@ -218,6 +218,30 @@ func (c *Client) StaffByUser(ctx context.Context, schoolID string, userID string
 	return staff.StaffID, nil
 }
 
+// PayrollStaffByUser returns, for payroll-service, the ID of the school's staff member linked to the
+// platform user userID whatever their status (TERMINATED included, so a former employee still reads
+// their own payslips), or "" when the user has no staff row in that school. The user ID must come
+// from a verified token. Every failure is an error, so payroll fails closed.
+func (c *Client) PayrollStaffByUser(ctx context.Context, schoolID string, userID string) (string, error) {
+	if schoolID == "" || userID == "" {
+		return "", fmt.Errorf("school_id and user_id are required")
+	}
+	resp, err := c.http.Get(ctx, schoolID, "/staff/payroll-by-user/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("member-service payroll staff-by-user endpoint returned status %d", resp.StatusCode)
+	}
+	var staff struct {
+		StaffID string `json:"staff_id"`
+	}
+	if err := resp.DecodeData(&staff); err != nil {
+		return "", fmt.Errorf("member-service payroll staff-by-user lookup failed: %w", err)
+	}
+	return staff.StaffID, nil
+}
+
 // StaffProfile is a staff member's ID, staff role (TEACHER, SCHOOL_ADMIN, ...) and display name, all
 // empty when the user is not staff of the school.
 type StaffProfile struct {
