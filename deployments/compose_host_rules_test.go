@@ -21,7 +21,7 @@ import (
 // serviceCalls is what each service dials, written out by hand so that a detector that stops
 // seeing a client cannot also remove it from the expectation.
 var serviceCalls = map[string][]string{
-	"api-gateway":          {"auth", "tenant", "academic", "member", "assessment", "notification", "finance", "asset"},
+	"api-gateway":          {"auth", "tenant", "academic", "member", "assessment", "notification", "finance", "asset", "payroll"},
 	"auth-service":         {"tenant", "member"},
 	"tenant-service":       {"member"},
 	"academic-service":     {"member"},
@@ -30,6 +30,7 @@ var serviceCalls = map[string][]string{
 	"finance-service":      {"member"},
 	"asset-service":        {"tenant"},
 	"member-service":       {"academic"},
+	"payroll-service":      {"member"},
 	"bootstrap-service":    {},
 }
 
@@ -51,7 +52,8 @@ var decidedPorts = map[string][]string{
 	"notification-service": {"127.0.0.1:8086:8086"},
 	"finance-service":      {"127.0.0.1:8087:8087"},
 	// ADR-007 (owner, decision 016).
-	"asset-service": {"127.0.0.1:8088:8088"},
+	"asset-service":   {"127.0.0.1:8088:8088"},
+	"payroll-service": {"127.0.0.1:8089:8089"},
 
 	// Open on every interface.
 	"api-gateway": {"8000:8080"},

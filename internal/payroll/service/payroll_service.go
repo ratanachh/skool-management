@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
@@ -65,17 +64,17 @@ type DisbursementEntry struct {
 
 // PayrollService drives the monthly payroll run lifecycle: batch DRAFT generation from active
 // salary structures + approved unpaid leave, manual adjustments, the approval workflow, and the
-// bank disbursement export. Like SalaryService, it depends directly on member-service's own
-// repository (same process/database).
+// bank disbursement export. Staff names, codes, bank details and approved leave are read from
+// member-service through the StaffDirectory.
 type PayrollService struct {
-	repo       domain.PayrollRepository
-	memberRepo memberDomain.MemberRepository
-	txs        TxRunner
-	outbox     OutboxAppender
+	repo   domain.PayrollRepository
+	staff  StaffDirectory
+	txs    TxRunner
+	outbox OutboxAppender
 }
 
-func NewPayrollService(repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *PayrollService {
-	return &PayrollService{repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
+func NewPayrollService(repo domain.PayrollRepository, staff StaffDirectory, txs TxRunner, outboxStore OutboxAppender) *PayrollService {
+	return &PayrollService{repo: repo, staff: staff, txs: txs, outbox: outboxStore}
 }
 
 // GenerateBatchPayrollRun creates a new DRAFT payroll run and one DRAFT payslip per targeted staff
@@ -109,17 +108,13 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 		return nil, err
 	}
 
-	// Unpaid leave lives in member-service's tables and is only read, never written here, so it
-	// is read before the transaction. Inside RunInTx every read goes through txRepo: a pool read
-	// there would wait for a second connection while this one holds the period lock, and with
-	// enough parallel generate calls every pooled connection is held by a waiting transaction.
-	unpaidDays := make(map[string]int, len(staffList))
-	for _, staff := range staffList {
-		days, err := s.computeUnpaidLeaveDays(ctx, schoolID, staff.ID, run.PeriodStart, run.PeriodEnd)
-		if err != nil {
-			return nil, err
-		}
-		unpaidDays[staff.ID] = days
+	// Unpaid leave lives in member-service and is only read, never written here, so it is read
+	// before the transaction. Inside RunInTx every read goes through txRepo: a pool read there
+	// would wait for a second connection while this one holds the period lock, and with enough
+	// parallel generate calls every pooled connection is held by a waiting transaction.
+	unpaidDays, err := s.computeUnpaidLeaveDays(ctx, schoolID, staffList, run.PeriodStart, run.PeriodEnd)
+	if err != nil {
+		return nil, err
 	}
 
 	result := &BatchPayrollResult{Run: run}
@@ -192,21 +187,34 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 	return result, nil
 }
 
-func (s *PayrollService) resolveTargetStaff(ctx context.Context, schoolID string, staffIDs []string) ([]*memberDomain.StaffMember, error) {
+func (s *PayrollService) resolveTargetStaff(ctx context.Context, schoolID string, staffIDs []string) ([]*domain.StaffProfile, error) {
 	if len(staffIDs) > 0 {
-		staffList := make([]*memberDomain.StaffMember, 0, len(staffIDs))
+		profiles, err := s.staff.PayrollProfiles(ctx, schoolID, staffIDs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to look up the named staff: %w", err)
+		}
+		byID := make(map[string]*domain.StaffProfile, len(profiles))
+		for i := range profiles {
+			byID[profiles[i].ID] = &profiles[i]
+		}
+		// In the order named; any unknown ID, or one of another school, refuses the whole run.
+		staffList := make([]*domain.StaffProfile, 0, len(staffIDs))
 		for _, id := range staffIDs {
-			staff, err := s.memberRepo.GetStaff(ctx, schoolID, id)
-			if err != nil {
-				return nil, fmt.Errorf("staff %s: %w", id, err)
+			staff, ok := byID[id]
+			if !ok {
+				return nil, fmt.Errorf("staff %s: %w", id, domain.ErrStaffNotFound)
 			}
 			staffList = append(staffList, staff)
 		}
 		return staffList, nil
 	}
-	staffList, err := s.memberRepo.ListStaff(ctx, schoolID, "", "", "", string(memberDomain.StaffStatusActive))
+	profiles, err := s.staff.PayrollProfiles(ctx, schoolID, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list active staff: %w", err)
+	}
+	staffList := make([]*domain.StaffProfile, len(profiles))
+	for i := range profiles {
+		staffList[i] = &profiles[i]
 	}
 	return staffList, nil
 }
@@ -215,7 +223,7 @@ func (s *PayrollService) resolveTargetStaff(ctx context.Context, schoolID string
 // from their salary structure, plus an unpaid-leave deduction prorated by calendar days in the
 // period. Bonuses/overtime are added afterward via AddPayslipAdjustment, while the run is DRAFT.
 // It makes no database call, so it is safe inside a transaction.
-func buildDraftPayslip(schoolID string, run *domain.PayrollRun, staff *memberDomain.StaffMember, salary *domain.SalaryStructure, unpaidDays int) (*domain.Payslip, error) {
+func buildDraftPayslip(schoolID string, run *domain.PayrollRun, staff *domain.StaffProfile, salary *domain.SalaryStructure, unpaidDays int) (*domain.Payslip, error) {
 	gross := salary.ComputeGross()
 
 	periodDays := int64(run.PeriodEnd.Sub(run.PeriodStart).Hours()/24) + 1
@@ -267,18 +275,26 @@ func buildDraftPayslip(schoolID string, run *domain.PayrollRun, staff *memberDom
 	return payslip, nil
 }
 
-// computeUnpaidLeaveDays sums the days of every APPROVED, UNPAID-type leave request that overlaps
-// the payroll period (already-existing member-service leave data — there is no separate staff
-// attendance-tracking subsystem in this codebase, so unpaid leave is the deduction signal used).
-func (s *PayrollService) computeUnpaidLeaveDays(ctx context.Context, schoolID string, staffID string, periodStart time.Time, periodEnd time.Time) (int, error) {
-	leaves, err := s.memberRepo.ListLeaves(ctx, schoolID, staffID, string(memberDomain.LeaveStatusApproved))
-	if err != nil {
-		return 0, fmt.Errorf("failed to list approved leave for staff %s: %w", staffID, err)
+// computeUnpaidLeaveDays sums, per staff member, the days of every APPROVED, UNPAID-type leave that
+// overlaps the payroll period (member-service's leave records: there is no separate staff
+// attendance-tracking subsystem, so unpaid leave is the deduction signal used). One lookup covers
+// every staff member; it asks one day wider on each side and clips to the period here, so a period
+// given with a time zone offset counts exactly the days it covers.
+func (s *PayrollService) computeUnpaidLeaveDays(ctx context.Context, schoolID string, staffList []*domain.StaffProfile, periodStart time.Time, periodEnd time.Time) (map[string]int, error) {
+	days := make(map[string]int, len(staffList))
+	if len(staffList) == 0 {
+		return days, nil
 	}
-
-	var totalDays int
+	ids := make([]string, len(staffList))
+	for i, staff := range staffList {
+		ids[i] = staff.ID
+	}
+	leaves, err := s.staff.ApprovedLeaves(ctx, schoolID, ids, periodStart.AddDate(0, 0, -1), periodEnd.AddDate(0, 0, 1), domain.LeaveTypeUnpaid)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list approved unpaid leave: %w", err)
+	}
 	for _, leave := range leaves {
-		if leave.LeaveType != memberDomain.LeaveTypeUnpaid {
+		if leave.LeaveType != domain.LeaveTypeUnpaid {
 			continue
 		}
 		start := leave.StartDate
@@ -292,9 +308,9 @@ func (s *PayrollService) computeUnpaidLeaveDays(ctx context.Context, schoolID st
 		if end.Before(start) {
 			continue // no overlap with this payroll period
 		}
-		totalDays += int(end.Sub(start).Hours()/24) + 1
+		days[leave.StaffID] += int(end.Sub(start).Hours()/24) + 1
 	}
-	return totalDays, nil
+	return days, nil
 }
 
 // AddPayslipAdjustment appends a bonus, overtime, or manual-correction line item to a payslip and
@@ -565,18 +581,18 @@ func (s *PayrollService) GenerateBankDisbursementReport(ctx context.Context, sch
 // GetMyPayslips resolves the caller's own StaffID from their platform user ID and lists their
 // payslip history.
 func (s *PayrollService) GetMyPayslips(ctx context.Context, schoolID string, userID string) ([]*domain.Payslip, error) {
-	staff, err := s.memberRepo.GetStaffByUserID(ctx, schoolID, userID)
+	staffID, err := staffIDOfUser(ctx, s.staff, schoolID, userID)
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.ListPayslipsByStaff(ctx, schoolID, staff.ID)
+	return s.repo.ListPayslipsByStaff(ctx, schoolID, staffID)
 }
 
 // GetMyPayslip returns a single payslip after verifying it belongs to the caller and that its run
 // is final (APPROVED or PAID). A colleague's payslip and a payslip of a DRAFT, PENDING_APPROVAL or
 // CANCELLED run answer the same domain.ErrPayslipNotFound, so a caller cannot probe either.
 func (s *PayrollService) GetMyPayslip(ctx context.Context, schoolID string, userID string, payslipID string) (*domain.Payslip, error) {
-	staff, err := s.memberRepo.GetStaffByUserID(ctx, schoolID, userID)
+	staffID, err := staffIDOfUser(ctx, s.staff, schoolID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +600,7 @@ func (s *PayrollService) GetMyPayslip(ctx context.Context, schoolID string, user
 	if err != nil {
 		return nil, err
 	}
-	if payslip.StaffID != staff.ID {
+	if payslip.StaffID != staffID {
 		return nil, domain.ErrPayslipNotFound
 	}
 	run, err := s.repo.GetPayrollRun(ctx, schoolID, payslip.PayrollRunID)

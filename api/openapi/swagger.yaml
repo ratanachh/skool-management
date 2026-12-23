@@ -12102,6 +12102,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Staff records cannot be read now; nothing was written
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Generate a batch payroll run
@@ -13340,6 +13344,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Staff records cannot be read now; nothing was written
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Define a staff member's salary structure
@@ -13949,6 +13957,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Staff records cannot be read now
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List my payslips
@@ -13985,6 +13997,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Staff records cannot be read now
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:

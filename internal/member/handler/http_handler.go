@@ -117,6 +117,7 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/link-user", onlyFrom(memberRecordCallers), h.LinkGuardianUser)
 	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
 	router.Get("/staff/by-user/:userId", onlyFrom(memberRecordCallers), h.GetStaffByUser)
+	router.Get("/staff/payroll-by-user/:userId", onlyFrom(payrollReaders), h.GetPayrollStaffByUser)
 	router.Post("/staff/exists", onlyFrom(memberRecordCallers), h.StaffExists)
 	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
 	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
@@ -365,6 +366,42 @@ func (h *MemberHTTPHandler) GuardiansByStudents(c *fiber.Ctx) error {
 // payrollReaders are the services that may read staff payroll data (bank details, leaves): only
 // payroll-service (ADR-007).
 var payrollReaders = []string{"payroll-service"}
+
+// PayrollStaffByUserResponse is the answer of payroll's staff-by-user lookup: only the staff ID, empty
+// when the user has no staff row in the school.
+type PayrollStaffByUserResponse struct {
+	StaffID string `json:"staff_id"`
+}
+
+// GetPayrollStaffByUser answers payroll-service's lookup of a staff member's own payslips (ADR-007).
+// Unlike GetStaffByUser it keeps TERMINATED staff, who still read the payslips they were paid.
+// @Summary      [Internal] Resolve a platform user to their staff ID for payroll, any status
+// @Description  Returns the ID of the staff member of the token's school linked to the user, whatever their status
+// @Description  (TERMINATED included), or an empty staff_id when the user has no staff row there. The school comes
+// @Description  from the service token. Only payroll-service may call it. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        userId path string true "Platform user ID (from a verified user token)"
+// @Success      200 {object} response.APIResponse{data=PayrollStaffByUserResponse}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/payroll-by-user/{userId} [get]
+func (h *MemberHTTPHandler) GetPayrollStaffByUser(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	userID := c.Params("userId")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	staffID, err := h.svc.PayrollStaffIDByUser(ctx, schoolID, userID)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, PayrollStaffByUserResponse{StaffID: staffID})
+}
 
 // PayrollProfilesRequest names the staff whose payroll profiles are wanted: up to 500 IDs, or none
 // for every ACTIVE staff member.

@@ -1,47 +1,28 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/member/handler"
-	payrollHandlerPkg "github.com/ratanachh/skool-management/internal/payroll/handler"
 )
 
-// Fiber serves a request with the first matching route, so a fixed path must be registered before
-// a parameter route that also matches it.
-func TestRegisterTenantRoutesServesFixedStaffPathsBeforeStaffByID(t *testing.T) {
+// Payroll is served by payroll-service (ADR-007): member-service registers none of its routes.
+func TestRegisterTenantRoutesServesNoPayrollRoute(t *testing.T) {
 	app := fiber.New()
-	registerTenantRoutes(app.Group("/api/v1"), handler.NewMemberHTTPHandler(nil), handler.NewPortalHTTPHandler(nil),
-		payrollHandlerPkg.NewSalaryHTTPHandler(nil), payrollHandlerPkg.NewPayrollHTTPHandler(nil))
+	registerTenantRoutes(app.Group("/api/v1"), handler.NewMemberHTTPHandler(nil), handler.NewPortalHTTPHandler(nil))
 
-	order := map[string]int{}
-	for i, route := range app.GetRoutes(true) {
-		if route.Method != fiber.MethodGet {
-			continue
-		}
-		if _, seen := order[route.Path]; !seen {
-			order[route.Path] = i
-		}
+	payrollPrefixes := []string{"/api/v1/salary-structures", "/api/v1/payroll-runs", "/api/v1/payslips", "/api/v1/staff/payslips"}
+	routes := app.GetRoutes(true)
+	if len(routes) == 0 {
+		t.Fatal("no tenant route registered")
 	}
-	tests := []struct {
-		fixed string
-		param string
-	}{
-		{fixed: "/api/v1/staff/payslips", param: "/api/v1/staff/:id"},
-		{fixed: "/api/v1/staff/payslips/:id", param: "/api/v1/staff/:id/workload"},
-	}
-	for _, tt := range tests {
-		fixed, ok := order[tt.fixed]
-		if !ok {
-			t.Fatalf("GET %s is not registered", tt.fixed)
-		}
-		param, ok := order[tt.param]
-		if !ok {
-			t.Fatalf("GET %s is not registered", tt.param)
-		}
-		if fixed > param {
-			t.Errorf("GET %s is registered after GET %s, which takes its requests", tt.fixed, tt.param)
+	for _, route := range routes {
+		for _, prefix := range payrollPrefixes {
+			if route.Path == prefix || strings.HasPrefix(route.Path, prefix+"/") {
+				t.Errorf("member-service registers payroll route %s %s", route.Method, route.Path)
+			}
 		}
 	}
 }

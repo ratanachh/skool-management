@@ -142,3 +142,29 @@ func (r *PostgresPayrollRepository) DeleteSalaryStructure(ctx context.Context, s
 	}
 	return nil
 }
+
+func (r *PostgresPayrollRepository) EndActiveSalaryStructures(ctx context.Context, schoolID string, staffID string) ([]*domain.SalaryStructure, error) {
+	query := `
+		UPDATE salary_structures
+		SET is_active = FALSE, updated_at = NOW()
+		WHERE school_id = $1 AND staff_id = $2 AND is_active = TRUE
+		RETURNING ` + salaryStructureColumns
+	rows, err := r.db.Query(ctx, query, schoolID, staffID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to end active salary structures: %w", err)
+	}
+	defer rows.Close()
+
+	var ended []*domain.SalaryStructure
+	for rows.Next() {
+		ss, err := r.scanSalaryStructure(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read an ended salary structure: %w", err)
+		}
+		ended = append(ended, ss)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to end active salary structures: %w", err)
+	}
+	return ended, nil
+}

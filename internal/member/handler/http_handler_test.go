@@ -1354,16 +1354,17 @@ func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
 
 	recordCallers := []string{"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
 	routeCallers := map[string][]string{
-		"GET /api/v1/internal/students":                recordCallers,
-		"GET /api/v1/internal/students/authorized":     recordCallers,
-		"GET /api/v1/internal/students/:id":            recordCallers,
-		"POST /api/v1/internal/guardians/verify-claim": recordCallers,
-		"POST /api/v1/internal/guardians/link-user":    recordCallers,
-		"POST /api/v1/internal/guardians/by-students":  {"notification-service"},
-		"GET /api/v1/internal/staff/by-user/:userId":   recordCallers,
-		"POST /api/v1/internal/staff/exists":           recordCallers,
-		"POST /api/v1/internal/staff/payroll-profiles": {"payroll-service"},
-		"POST /api/v1/internal/staff/approved-leaves":  {"payroll-service"},
+		"GET /api/v1/internal/students":                      recordCallers,
+		"GET /api/v1/internal/students/authorized":           recordCallers,
+		"GET /api/v1/internal/students/:id":                  recordCallers,
+		"POST /api/v1/internal/guardians/verify-claim":       recordCallers,
+		"POST /api/v1/internal/guardians/link-user":          recordCallers,
+		"POST /api/v1/internal/guardians/by-students":        {"notification-service"},
+		"GET /api/v1/internal/staff/by-user/:userId":         recordCallers,
+		"GET /api/v1/internal/staff/payroll-by-user/:userId": {"payroll-service"},
+		"POST /api/v1/internal/staff/exists":                 recordCallers,
+		"POST /api/v1/internal/staff/payroll-profiles":       {"payroll-service"},
+		"POST /api/v1/internal/staff/approved-leaves":        {"payroll-service"},
 	}
 
 	registered := map[string]bool{}
@@ -1432,7 +1433,13 @@ func callInternal(t *testing.T, app *fiber.App, method string, path string, call
 // school-own, with an X-Tenant-ID header naming another school that must be ignored.
 func postInternal(t *testing.T, app *fiber.App, path string, caller string, body string) (int, string) {
 	t.Helper()
-	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	return sendInternal(t, app, fiber.MethodPost, path, caller, body)
+}
+
+// sendInternal is postInternal for any method.
+func sendInternal(t *testing.T, app *fiber.App, method string, path string, caller string, body string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-ID", "school-other")
 	if caller != "" {
@@ -1452,6 +1459,44 @@ func postInternal(t *testing.T, app *fiber.App, path string, caller string, body
 		t.Fatal(err)
 	}
 	return resp.StatusCode, string(answer)
+}
+
+// payroll-service resolves a user to their staff ID whatever the staff status, so a TERMINATED
+// staff member still reads their own payslips; the shared by-user lookup keeps hiding them from
+// every other caller.
+func TestPayrollStaffByUser_AnyStatusOnlyForPayrollService(t *testing.T) {
+	t.Parallel()
+	repo := newMockMemberRepository()
+	repo.staff["stf-a"] = &domain.StaffMember{ID: "stf-a", SchoolID: "school-own", UserID: "u-a", FirstName: "Sok", Status: domain.StaffStatusActive}
+	repo.staff["stf-gone"] = &domain.StaffMember{ID: "stf-gone", SchoolID: "school-own", UserID: "u-gone", FirstName: "Old", Status: domain.StaffStatusTerminated}
+	repo.staff["stf-other"] = &domain.StaffMember{ID: "stf-other", SchoolID: "school-other", UserID: "u-other", Status: domain.StaffStatusActive}
+	app := setupMemberServiceApp(t, repo)
+
+	tests := []struct {
+		name   string
+		path   string
+		caller string
+		status int
+		answer string
+	}{
+		{"an active staff member", "/api/v1/internal/staff/payroll-by-user/u-a", "payroll-service", 200, `{"success":true,"data":{"staff_id":"stf-a"}}`},
+		{"a terminated staff member", "/api/v1/internal/staff/payroll-by-user/u-gone", "payroll-service", 200, `{"success":true,"data":{"staff_id":"stf-gone"}}`},
+		{"a user of another school is nobody", "/api/v1/internal/staff/payroll-by-user/u-other", "payroll-service", 200, `{"success":true,"data":{"staff_id":""}}`},
+		{"an unknown user is nobody", "/api/v1/internal/staff/payroll-by-user/u-none", "payroll-service", 200, `{"success":true,"data":{"staff_id":""}}`},
+		{"another trusted service is refused", "/api/v1/internal/staff/payroll-by-user/u-gone", "academic-service", 403, ""},
+		{"no service token is refused", "/api/v1/internal/staff/payroll-by-user/u-gone", "", 401, ""},
+		{"the shared lookup still hides a terminated staff member", "/api/v1/internal/staff/by-user/u-gone", "academic-service", 200, `{"success":true,"data":{"staff_id":"","role":"","name":""}}`},
+		{"payroll-service may not use the shared lookup", "/api/v1/internal/staff/by-user/u-a", "payroll-service", 403, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			status, answer := sendInternal(t, app, fiber.MethodGet, tt.path, tt.caller, "")
+			if status != tt.status || (tt.answer != "" && answer != tt.answer) {
+				t.Errorf("answer = %d %s, want %d %s", status, answer, tt.status, tt.answer)
+			}
+		})
+	}
 }
 
 // Payroll profiles hold bank details: they go only to payroll-service, only for the token's school,

@@ -63,6 +63,20 @@ linters:
           deny:
             - pkg: github.com/ratanachh/skool-management/internal/gateway
               desc: asset-service is its own service (ADR-007); share code through pkg/
+        member-runs-no-payroll:
+          files:
+            - "**/internal/member/**"
+            - "**/cmd/member-service/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/payroll
+              desc: payroll-service runs payroll (ADR-007); member-service only answers its internal staff routes
+        payroll-service-stands-alone:
+          files:
+            - "**/internal/payroll/**"
+            - "**/cmd/payroll-service/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/member
+              desc: payroll-service reads staff through pkg/memberclient (ADR-007), never member-service's code
         domain-stays-pure:
           files:
             - "**/internal/*/domain/**"
