@@ -111,13 +111,13 @@ func failureStatus(err error, fallback int) int {
 // router must already require a service token (middleware.RequireServiceToken), which also
 // supplies the tenant.
 func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
-	router.Get("/students", h.ListStudentsInternal)
-	router.Get("/students/:id", h.GetStudentInternal)
-	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
-	router.Post("/guardians/link-user", h.LinkGuardianUser)
+	router.Get("/students", onlyFrom(memberRecordCallers), h.ListStudentsInternal)
+	router.Get("/students/:id", onlyFrom(memberRecordCallers), h.GetStudentInternal)
+	router.Post("/guardians/verify-claim", onlyFrom(memberRecordCallers), h.VerifyGuardianClaim)
+	router.Post("/guardians/link-user", onlyFrom(memberRecordCallers), h.LinkGuardianUser)
 	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
-	router.Get("/staff/by-user/:userId", h.GetStaffByUser)
-	router.Post("/staff/exists", h.StaffExists)
+	router.Get("/staff/by-user/:userId", onlyFrom(memberRecordCallers), h.GetStaffByUser)
+	router.Post("/staff/exists", onlyFrom(memberRecordCallers), h.StaffExists)
 	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
 	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
 }
@@ -290,6 +290,13 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, fiber.Map{"linked": true})
+}
+
+// memberRecordCallers are the services that may use the student, guardian-claim and staff-lookup
+// routes. Every internal route names its callers with onlyFrom: a service trusted by member-service
+// (servicetoken.AllowedCallers) reaches only the routes that list it.
+var memberRecordCallers = []string{
+	"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service",
 }
 
 // studentUserLinkReaders are the services that may resolve students to their linked users: only

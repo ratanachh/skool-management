@@ -800,7 +800,7 @@ func setupMemberServiceApp(t *testing.T, repo *mockMemberRepository) *fiber.App 
 	portalHandler := handler.NewPortalHTTPHandler(svc)
 
 	api := app.Group("/api/v1")
-	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "finance-service", "auth-service", "notification-service", "payroll-service")))
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", servicetoken.AllowedCallers["member-service"]...)))
 	portalHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterRoutes(api)
@@ -1343,6 +1343,89 @@ func TestGuardiansByStudents_OnlyNotificationServiceAndTheTokensSchool(t *testin
 			}
 		})
 	}
+}
+
+// Every internal route names the services it serves: a service member-service trusts reaches only
+// the routes that list it. A route registered without a declared caller list fails here, and so does
+// a route whose guard lets in (or keeps out) a service the list does not say.
+func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
+	t.Parallel()
+	app := setupMemberServiceApp(t, newMockMemberRepository())
+
+	recordCallers := []string{"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
+	routeCallers := map[string][]string{
+		"GET /api/v1/internal/students":                recordCallers,
+		"GET /api/v1/internal/students/authorized":     recordCallers,
+		"GET /api/v1/internal/students/:id":            recordCallers,
+		"POST /api/v1/internal/guardians/verify-claim": recordCallers,
+		"POST /api/v1/internal/guardians/link-user":    recordCallers,
+		"POST /api/v1/internal/guardians/by-students":  {"notification-service"},
+		"GET /api/v1/internal/staff/by-user/:userId":   recordCallers,
+		"POST /api/v1/internal/staff/exists":           recordCallers,
+		"POST /api/v1/internal/staff/payroll-profiles": {"payroll-service"},
+		"POST /api/v1/internal/staff/approved-leaves":  {"payroll-service"},
+	}
+
+	registered := map[string]bool{}
+	for _, route := range app.GetRoutes(true) {
+		if route.Method == fiber.MethodHead || !strings.HasPrefix(route.Path, "/api/v1/internal/") {
+			continue
+		}
+		key := route.Method + " " + route.Path
+		registered[key] = true
+		callers, declared := routeCallers[key]
+		if !declared {
+			t.Errorf("%s has no declared callers", key)
+			continue
+		}
+		for _, caller := range servicetoken.AllowedCallers["member-service"] {
+			t.Run(key+" as "+caller, func(t *testing.T) {
+				status, answer := callInternal(t, app, route.Method, route.Path, caller)
+				refused := status == fiber.StatusForbidden && strings.Contains(answer, "This service may not use this route")
+				if want := !slices.Contains(callers, caller); refused != want {
+					t.Errorf("answer = %d %s, want refused = %v", status, answer, want)
+				}
+			})
+		}
+	}
+	for key := range routeCallers {
+		if !registered[key] {
+			t.Errorf("%s is declared but not registered", key)
+		}
+	}
+}
+
+// callInternal calls an internal member route as caller for school-own, filling each path parameter
+// with a placeholder and sending an empty JSON object as the body of a POST.
+func callInternal(t *testing.T, app *fiber.App, method string, path string, caller string) (int, string) {
+	t.Helper()
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		if strings.HasPrefix(segment, ":") {
+			segments[i] = "placeholder"
+		}
+	}
+	var body io.Reader
+	if method == fiber.MethodPost {
+		body = strings.NewReader(`{}`)
+	}
+	req := httptest.NewRequest(method, strings.Join(segments, "/"), body)
+	req.Header.Set("Content-Type", "application/json")
+	token, err := servicetokentest.ServiceSigner(caller).Sign("member-service", "school-own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(servicetoken.Header, token)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(answer)
 }
 
 // postInternal sends body to an internal member route as caller (no token when caller is "") for
