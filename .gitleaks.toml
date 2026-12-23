@@ -15,6 +15,8 @@ regexes = [
   # member-service's development service-token key in .env.example; production refuses its
   # public key (config.DevServiceTokenPublicKeys), like the other development keys there.
   '''SERVICE_TOKEN_KEY_MEMBER_SERVICE=TQ4Pvir4wExUwp9JWjZYISC8rJ9MFseepCbOJVX6Z1I=''',
+  # billing-service's development key, refused in production the same way.
+  '''SERVICE_TOKEN_KEY_BILLING_SERVICE=c5ib2UF8EC83KflPGHg3EzoaKzNtIho5Z2IjVOJUl7k=''',
 ]
 # Test files use fixed, fake secrets on purpose.
 paths = ['''_test\.go$''']
