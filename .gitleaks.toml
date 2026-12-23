@@ -23,3 +23,16 @@ regexes = [
 ]
 # Test files use fixed, fake secrets on purpose.
 paths = ['''_test\.go$''']
+
+# A PostgreSQL URL with an inline password, such as the split copy's split.env (the default rules
+# have none). The development password of .env.example and the compose file is not a secret.
+[[rules]]
+id = "postgres-url-password"
+description = "PostgreSQL connection URL with an inline password"
+regex = '''postgres(?:ql)?://[^:/\s"'@]+:([^@\s"']+)@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+[rules.allowlist]
+regexTarget = "secret"
+regexes = ['''^postgrespassword$''', '''^pass$''']

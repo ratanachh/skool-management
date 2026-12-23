@@ -23,6 +23,8 @@ bin/
 .team-state/
 .env.*
 !.env.example
+# Any other env file, such as the split copy's split.env (database URLs with passwords).
+*.env
 
 # AI Factory runtime & QA artifacts
 .factory/.qa-server.*

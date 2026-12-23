@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -23,12 +24,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
+	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
 
+	billingDomain "github.com/ratanachh/skool-management/internal/billing/domain"
+	billingInfra "github.com/ratanachh/skool-management/internal/billing/infrastructure"
+	billingService "github.com/ratanachh/skool-management/internal/billing/service"
 	"github.com/ratanachh/skool-management/migrations/billing"
 	"github.com/ratanachh/skool-management/migrations/member"
 	"github.com/ratanachh/skool-management/migrations/payroll"
 	"github.com/ratanachh/skool-management/migrations/tenant"
+	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -155,15 +162,20 @@ func (r *rehearsal) migrateTo(name string, files fs.FS, version uint) {
 // exit code, output and wall time.
 func (r *rehearsal) run(extraEnv []string, args ...string) (int, string, time.Duration) {
 	r.t.Helper()
-	env := []string{
-		"MEMBER_DATABASE_URL=" + r.inURL["member"],
-		"TENANT_DATABASE_URL=" + r.inURL["tenant"],
-		"PAYROLL_DATABASE_URL=" + r.inURL["payroll"],
-		"BILLING_DATABASE_URL=" + r.inURL["billing"],
+	env := extraEnv
+	for _, name := range []string{"member", "tenant", "payroll", "billing"} {
+		key := strings.ToUpper(name) + "_DATABASE_URL="
+		overridden := false
+		for _, e := range extraEnv {
+			overridden = overridden || strings.HasPrefix(e, key)
+		}
+		if !overridden {
+			env = append(env, key+r.inURL[name])
+		}
 	}
 	started := time.Now()
 	code, reader, err := r.container.Exec(r.ctx, append([]string{"bash", "/rehearsal/scripts/split-copy.sh"}, args...),
-		tcexec.Multiplexed(), tcexec.WithEnv(append(env, extraEnv...)))
+		tcexec.Multiplexed(), tcexec.WithEnv(env))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -188,11 +200,15 @@ func (r *rehearsal) mustRun(args ...string) (string, time.Duration) {
 func (r *rehearsal) rows(name string, table string) []string {
 	r.t.Helper()
 	q := fmt.Sprintf("SELECT to_jsonb(t)::text FROM public.%s t ORDER BY t.id COLLATE \"C\"", table)
-	if table == "schools" {
-		q = "SELECT jsonb_build_array(tenant_id, name, subdomain, source_event_at)::text FROM public.schools ORDER BY tenant_id COLLATE \"C\""
-	}
-	if table == "tenants->schools" {
-		q = "SELECT jsonb_build_array(id, name, subdomain, COALESCE(updated_at, created_at, 'epoch'::timestamptz))::text FROM public.tenants ORDER BY id COLLATE \"C\""
+	switch table {
+	case "schools":
+		q = "SELECT jsonb_build_array(tenant_id, name, subdomain)::text FROM public.schools ORDER BY tenant_id COLLATE \"C\""
+	case "schools@":
+		q = "SELECT (extract(epoch FROM source_event_at) * 1000000)::bigint::text FROM public.schools ORDER BY tenant_id COLLATE \"C\""
+	case "tenants->schools":
+		q = "SELECT jsonb_build_array(id, name, subdomain)::text FROM public.tenants ORDER BY id COLLATE \"C\""
+	case "tenants->schools@":
+		q = "SELECT (extract(epoch FROM COALESCE(updated_at, created_at, 'epoch'::timestamptz)) * 1000000)::bigint::text FROM public.tenants ORDER BY id COLLATE \"C\""
 	}
 	rows, err := r.pool(name).Query(r.ctx, q)
 	if err != nil {
@@ -226,7 +242,9 @@ func (r *rehearsal) snapshot() map[string][]string {
 		snap["billing."+table] = r.rows("billing", table)
 	}
 	snap["tenant.tenants->schools"] = r.rows("tenant", "tenants->schools")
+	snap["tenant.tenants->schools@"] = r.rows("tenant", "tenants->schools@")
 	snap["billing.schools"] = r.rows("billing", "schools")
+	snap["billing.schools@"] = r.rows("billing", "schools@")
 	return snap
 }
 
@@ -242,8 +260,10 @@ func sameRows(t *testing.T, label string, want []string, got []string) {
 	}
 }
 
-// assertMoved proves zero loss: every new table equals its old one, row for row.
-func assertMoved(t *testing.T, snap map[string][]string) {
+// assertMoved proves zero loss: every new table equals its old one, row for row. Billing's schools
+// carry each tenant's name and subdomain, as of the tenant row or of a newer event billing-service's
+// consumer stored (never older); it returns how many are from such newer events.
+func assertMoved(t *testing.T, snap map[string][]string) int {
 	t.Helper()
 	for _, table := range payrollTables {
 		sameRows(t, "payroll."+table, snap["member."+table], snap["payroll."+table])
@@ -252,6 +272,23 @@ func assertMoved(t *testing.T, snap map[string][]string) {
 		sameRows(t, "billing."+table, snap["tenant."+table], snap["billing."+table])
 	}
 	sameRows(t, "billing.schools", snap["tenant.tenants->schools"], snap["billing.schools"])
+	newer := 0
+	for i, at := range snap["billing.schools@"] {
+		var got, want int64
+		if _, err := fmt.Sscan(at, &got); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Sscan(snap["tenant.tenants->schools@"][i], &want); err != nil {
+			t.Fatal(err)
+		}
+		if got < want {
+			t.Fatalf("billing.schools: row %d is older than its tenant row", i)
+		}
+		if got > want {
+			newer++
+		}
+	}
+	return newer
 }
 
 func assertUntouched(t *testing.T, before map[string][]string, after map[string][]string) {
@@ -394,6 +431,108 @@ func (r *rehearsal) v031BootError() error {
 	return nil
 }
 
+// tenantEvents is a NATS server with tenant-service's TENANT_EVENTS stream holding the school
+// events v0.3.1 published (the stream keeps 30 days), as billing-service meets it on its first start.
+type tenantEvents struct {
+	bus       *eventbus.NATSBus
+	published int
+	newer     int // settings events dated after their tenant row's updated_at, as tenant-service writes them
+}
+
+// publishSchoolEvents fills TENANT_EVENTS from the tenants: a registration for each school, and for
+// every other school a registration under an older name followed by a settings change to the
+// current name, dated a few ms after the row's updated_at (tenant-service sets updated_at first).
+func (r *rehearsal) publishSchoolEvents() *tenantEvents {
+	r.t.Helper()
+	container, err := tcnats.Run(r.ctx, "nats:2.10-alpine", testcontainers.WithWaitStrategy(
+		wait.ForListeningPort("4222/tcp").WithStartupTimeout(3*time.Minute)))
+	if err != nil {
+		testutil.DockerUnavailable(r.t, err)
+	}
+	r.t.Cleanup(func() { _ = container.Terminate(context.Background()) })
+	natsURL, err := container.ConnectionString(r.ctx)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	bus, err := eventbus.NewNATSBus(natsURL)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(bus.Close)
+	if err := bus.EnsureStream(r.ctx, "TENANT_EVENTS", []string{"skool.tenant.>"}); err != nil {
+		r.t.Fatal(err)
+	}
+	events := &tenantEvents{bus: bus}
+	publish := func(eventType string, id string, name string, subdomain string, at time.Time) {
+		evt, err := eventbus.NewEvent(eventType, id, "tenant-service", map[string]string{"tenant_id": id, "name": name, "subdomain": subdomain})
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		evt.OccurredAt = at
+		if err := bus.Publish(r.ctx, evt); err != nil {
+			r.t.Fatal(err)
+		}
+		events.published++
+	}
+	rows, err := r.pool("tenant").Query(r.ctx, `SELECT id, name, subdomain, created_at, COALESCE(updated_at, created_at) FROM tenants ORDER BY id`)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer rows.Close()
+	i := 0
+	for rows.Next() {
+		var id, name, subdomain string
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&id, &name, &subdomain, &createdAt, &updatedAt); err != nil {
+			r.t.Fatal(err)
+		}
+		if i%2 == 0 {
+			publish(billingDomain.EventTenantSchoolRegistered, id, "Before rename "+id, subdomain, createdAt)
+			publish(billingDomain.EventTenantSchoolSettings, id, name, subdomain, updatedAt.Add(3*time.Millisecond))
+			events.newer++
+		} else {
+			publish(billingDomain.EventTenantSchoolRegistered, id, name, subdomain, createdAt)
+		}
+		i++
+	}
+	if err := rows.Err(); err != nil {
+		r.t.Fatal(err)
+	}
+	return events
+}
+
+// replaySchoolEvents runs billing-service's schools consumer (its handler and repository, on the
+// rehearsal's billing database) under a new durable, as on billing-service's first start, until it
+// has stored or skipped every retained event.
+func (r *rehearsal) replaySchoolEvents(events *tenantEvents, durable string) time.Duration {
+	r.t.Helper()
+	repo, err := billingInfra.NewPostgresBillingRepository(r.pool("billing"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	directory := billingService.NewSchoolDirectory(repo)
+	var handled atomic.Int64
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	started := time.Now()
+	err = events.bus.Subscribe(ctx, "TENANT_EVENTS", "skool.tenant.school.>", durable, func(ctx context.Context, evt eventbus.Event) error {
+		if err := directory.HandleTenantEvent(ctx, evt); err != nil {
+			return err
+		}
+		handled.Add(1)
+		return nil
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Minute); handled.Load() < int64(events.published); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("billing's schools consumer handled %d of %d events", handled.Load(), events.published)
+		}
+	}
+	return time.Since(started)
+}
+
 func TestSplitCopyRehearsal(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Docker")
@@ -440,16 +579,71 @@ func TestSplitCopyRehearsal(t *testing.T) {
 		}
 	})
 
-	t.Run("copy and verify move every row and leave the old tables untouched", func(t *testing.T) {
+	t.Run("a malformed database URL fails without printing any part of it", func(t *testing.T) {
+		cases := []struct {
+			name string
+			url  string
+			want string
+		}{
+			{"raw slash in the password", "postgres://rehearsal:Sec/retTail@localhost:5432/rehearsal_member?sslmode=disable", "percent-encode"},
+			{"raw question mark in the password", "postgres://rehearsal:Sec?ret=Tail@localhost:5432/rehearsal_member", "percent-encode"},
+			{"port that is not a number", "postgres://rehearsal:pw@localhost:SecretPort/rehearsal_member", "port is not a number"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				code, out, _ := r.run([]string{"MEMBER_DATABASE_URL=" + tc.url}, "--verify-only", "--domain", "payroll")
+				if code == 0 || !strings.Contains(out, tc.want) {
+					t.Fatalf("exit %d, want a refusal saying %q:\n%s", code, tc.want, out)
+				}
+				for _, part := range []string{"Sec", "ret", "Tail", "rehearsal", "localhost", "Port"} {
+					if strings.Contains(out, part) {
+						t.Fatalf("output names %q, a part of the URL:\n%s", part, out)
+					}
+				}
+			})
+		}
+	})
+
+	// billing-service's first start (window step 4) creates its durable schools consumer, which
+	// replays every school event TENANT_EVENTS still holds into billing.schools: before the copy
+	// if it starts first, after it if not. Both orders must lose nothing and pass verify.
+	events := r.publishSchoolEvents()
+
+	t.Run("copy and verify move every row and leave the old tables untouched, with billing's schools consumer replaying before the copy", func(t *testing.T) {
+		took := r.replaySchoolEvents(events, "billing-service-schools")
+		t.Logf("schools consumer replay (%d events) before the copy: %s", events.published, took.Round(time.Millisecond))
+		if n := r.count("billing", "SELECT count(*) FROM schools"); n != rehearsalSchools {
+			t.Fatalf("billing.schools holds %d schools after the replay, want %d", n, rehearsalSchools)
+		}
 		out, took := r.mustRun()
 		t.Logf("copy + verify (both domains): %s\n%s", took.Round(time.Millisecond), out)
 		after := r.snapshot()
-		assertMoved(t, after)
+		if newer := assertMoved(t, after); newer != events.newer {
+			t.Fatalf("%d schools keep a replayed newer event, want %d", newer, events.newer)
+		}
 		assertUntouched(t, before, after)
 		for _, secret := range []string{"p@ss", "rehearsal_", "localhost:5432", "000-staff-", "ABA"} {
 			if strings.Contains(out, secret) {
 				t.Fatalf("output names %q; it must hold table names and numbers only", secret)
 			}
+		}
+	})
+
+	t.Run("billing's schools consumer replaying after the copy changes no school and verify passes", func(t *testing.T) {
+		r.exec("billing", "TRUNCATE schools")
+		r.mustRun("--force")
+		if newer := assertMoved(t, r.snapshot()); newer != 0 {
+			t.Fatalf("%d schools newer than their tenant row after a copy into an empty model", newer)
+		}
+		took := r.replaySchoolEvents(events, "billing-service-schools-after-copy")
+		t.Logf("schools consumer replay (%d events) after the copy: %s", events.published, took.Round(time.Millisecond))
+		out, took := r.mustRun("--verify-only")
+		t.Logf("verify only after the replay: %s\n%s", took.Round(time.Millisecond), out)
+		if newer := assertMoved(t, r.snapshot()); newer != events.newer {
+			t.Fatalf("%d schools keep a replayed newer event, want %d", newer, events.newer)
+		}
+		if !strings.Contains(out, fmt.Sprintf("%d from newer events", events.newer)) {
+			t.Fatalf("verify does not report the %d newer schools:\n%s", events.newer, out)
 		}
 	})
 
@@ -472,7 +666,8 @@ func TestSplitCopyRehearsal(t *testing.T) {
 		}{
 			{"one payslip dropped", "payroll", "DELETE FROM payslips WHERE id = (SELECT min(id) FROM payslips)", "payroll.payslips: rows"},
 			{"one amount changed", "billing", "UPDATE platform_payments SET amount = amount + 0.01 WHERE id = (SELECT min(id) FROM platform_payments)", "billing.platform_payments: row hash differs"},
-			{"one school renamed", "billing", "UPDATE schools SET name = name || ' ' WHERE tenant_id = 'school-0003'", "billing.schools"},
+			{"one school renamed", "billing", "UPDATE schools SET name = name || ' ' WHERE tenant_id = 'school-0004'", "billing.schools: 1 rows differ"},
+			{"one school older than its tenant row", "billing", "UPDATE schools SET source_event_at = source_event_at - interval '1 microsecond' WHERE tenant_id = 'school-0002'", "billing.schools: 1 rows older"},
 			{"staff gone from member", "member", "UPDATE staff_members SET school_id = 'school-elsewhere' WHERE id = 'staff-4-4'", "orphans payroll staff"},
 		}
 		for _, tc := range cases {

@@ -6,12 +6,15 @@
 # billing's. Reverse (--reverse): copies payroll and billing tables back into the old tables, for a
 # rollback to v0.3.1 after the reopen. Every copy runs in one transaction per domain, after a
 # TRUNCATE of the target tables, and keeps IDs and timestamps; sequences are set past the copied
-# rows. Verify then compares, per table, row counts, an ordered hash of every row and the sum of
-# every numeric column, and checks that the moved rows still name staff, schools and tenants that
-# exist in member's and tenant's databases. Any mismatch fails the run.
+# rows. Billing's schools model is merged instead (billing-service may already fill it from
+# replayed tenant events; see copy_stream). Verify then compares, per table, row counts, an ordered
+# hash of every row and the sum of every numeric column, and each school's name and subdomain, and
+# checks that the moved rows still name staff, schools and tenants that exist in member's and
+# tenant's databases. Any mismatch fails the run.
 #
 # Database URLs come from the environment only: MEMBER_DATABASE_URL, TENANT_DATABASE_URL,
-# PAYROLL_DATABASE_URL, BILLING_DATABASE_URL (postgres://user:pass@host:port/db?sslmode=...).
+# PAYROLL_DATABASE_URL, BILLING_DATABASE_URL (postgres://user:pass@host:port/db?sslmode=...), with
+# reserved characters in the user and password percent-encoded (a raw / or ? is refused).
 # They are never printed or passed on a command line; the output holds table names and numbers.
 # The databases the data comes from are opened read-only (default_transaction_read_only).
 #
@@ -76,24 +79,29 @@ use_url() {
 	local url=$1 rest auth hostport query="" path="" pair key value
 	case $url in postgres://* | postgresql://*) ;; *) die "a database URL must start with postgres://" ;; esac
 	rest=${url#*://}
+	# The authority (user:password@host:port) ends at the first / or ?. A raw / or ? in the password
+	# would end it early and push part of the password into the host, port or query, which a later
+	# error could print: refuse that with a message that quotes no part of the URL.
+	local authority=${rest%%[/?]*}
+	rest=${rest:${#authority}}
+	[[ $rest != *@* ]] || die "a database URL's user or password holds a raw '/' or '?': percent-encode it (%2F, %3F)"
 	if [[ $rest == *\?* ]]; then
 		query=${rest#*\?}
 		rest=${rest%%\?*}
 	fi
-	if [[ $rest == */* ]]; then
-		path=${rest#*/}
-		rest=${rest%%/*}
-	fi
+	[[ $rest != /* ]] || path=${rest#/}
 	auth=""
-	hostport=$rest
-	if [[ $rest == *@* ]]; then
-		auth=${rest%@*}
-		hostport=${rest##*@}
+	hostport=$authority
+	if [[ $authority == *@* ]]; then
+		auth=${authority%@*}
+		hostport=${authority##*@}
 	fi
 	[[ $hostport != \[* ]] || die "IPv6 hosts in database URLs are not supported; use a name"
 	unset PGSERVICE PGSERVICEFILE PGPASSFILE PGSSLMODE PGSSLROOTCERT PGSSLCERT PGSSLKEY PGCONNECT_TIMEOUT
 	export PGHOST=${hostport%%:*} PGPORT=5432
 	[[ $hostport != *:* ]] || PGPORT=${hostport##*:}
+	[[ -n $PGHOST ]] || die "a database URL names no host"
+	[[ $PGPORT =~ ^[0-9]{1,5}$ ]] || die "a database URL's port is not a number"
 	PGUSER=$(urldecode "${auth%%:*}")
 	PGPASSWORD=""
 	[[ $auth != *:* ]] || PGPASSWORD=$(urldecode "${auth#*:}")
@@ -190,16 +198,15 @@ check_outbox() {
 }
 
 # target_rows DOMAIN: rows the copy would replace. Billing's seeded plans do not count (the copy
-# replaces them by design); in the new databases the schools model and the outbox do.
+# replaces them by design), nor does billing's schools read model: billing-service's consumer fills
+# it from tenant-service's retained events as soon as it first starts, and the copy merges into it
+# (copy_stream). In the new databases the outbox does count.
 target_rows() {
 	local d=$1 tabs=() t sql=""
 	for t in $(tables_of "$d"); do
 		[[ $t == subscription_plans && $reverse == false ]] || tabs+=("$t")
 	done
-	if ! $reverse; then
-		tabs+=(outbox_events)
-		[[ $d != billing ]] || tabs+=(schools)
-	fi
+	$reverse || tabs+=(outbox_events)
 	for t in "${tabs[@]}"; do sql+="${sql:+ + }(SELECT count(*) FROM public.$t)"; done
 	q "$(dst_of "$d")" ro "SELECT $sql"
 }
@@ -238,16 +245,28 @@ copy_stream() {
 	src=$(src_of "$d")
 	read -r -a tabs <<<"$(tables_of "$d")"
 	for t in "${tabs[@]}"; do dump+=(-t "public.$t"); done
-	local truncate="${tabs[*]}"
-	if [[ $d == billing && $reverse == false ]]; then truncate+=" schools"; fi
 	echo "BEGIN;"
 	echo "SET LOCAL lock_timeout = '30s';"
-	echo "TRUNCATE $(echo "$truncate" | sed 's/[a-z_]\{1,\}/public.&/g; s/ /, /g');"
+	echo "TRUNCATE $(echo "${tabs[*]}" | sed 's/[a-z_]\{1,\}/public.&/g; s/ /, /g');"
 	on "$src" ro pg_dump --data-only --no-owner --no-privileges --no-sync "${dump[@]}" || exit 1
 	if [[ $d == billing && $reverse == false ]]; then
-		echo "COPY public.schools (tenant_id, name, subdomain, source_event_at) FROM stdin;"
+		# billing-service's consumer may already have stored schools from replayed tenant events, and
+		# may store more during or after the copy. Merge as the consumer does (billing's
+		# SaveSchool): a row from a newer event wins, so neither order loses or ages a school; a row
+		# as old as the tenant row is rewritten from it. Rows of tenants the source no longer holds
+		# go, as a TRUNCATE would have dropped them.
+		echo "CREATE TEMP TABLE split_schools (LIKE public.schools) ON COMMIT DROP;"
+		echo "COPY split_schools (tenant_id, name, subdomain, source_event_at) FROM stdin;"
 		on "$src" ro "${PSQL[@]}" -c "COPY ($SCHOOLS_SOURCE ORDER BY id) TO STDOUT" || exit 1
 		echo '\.'
+		cat <<'SQL'
+DELETE FROM public.schools s WHERE NOT EXISTS (SELECT 1 FROM split_schools x WHERE x.tenant_id = s.tenant_id);
+INSERT INTO public.schools (tenant_id, name, subdomain, source_event_at)
+SELECT tenant_id, name, subdomain, source_event_at FROM split_schools
+ON CONFLICT (tenant_id) DO UPDATE
+SET name = EXCLUDED.name, subdomain = EXCLUDED.subdomain, source_event_at = EXCLUDED.source_event_at
+WHERE schools.source_event_at <= EXCLUDED.source_event_at;
+SQL
 	fi
 	setval_sql "${tabs[@]}"
 	echo "COMMIT;"
@@ -274,18 +293,6 @@ fingerprint() {
 		AND atttypid = 'numeric'::regtype")
 	q "$db" ro "SELECT count(*) || '|' || coalesce(md5(string_agg(to_jsonb(t)::text, E'\n' ORDER BY t.id COLLATE \"C\")), '-') || '|' || ($sums)
 		FROM public.$t t"
-}
-
-schools_fingerprint() {
-	local db=$1 sql
-	if [[ $db == tenant ]]; then
-		sql="SELECT count(*) || '|' || coalesce(md5(string_agg(jsonb_build_array(s.id, s.name, s.subdomain, s.at)::text, E'\n' ORDER BY s.id COLLATE \"C\")), '-')
-			FROM ($SCHOOLS_SOURCE) AS s(id, name, subdomain, at)"
-	else
-		sql="SELECT count(*) || '|' || coalesce(md5(string_agg(jsonb_build_array(s.tenant_id, s.name, s.subdomain, s.source_event_at)::text, E'\n' ORDER BY s.tenant_id COLLATE \"C\")), '-')
-			FROM public.schools s"
-	fi
-	q "$db" ro "$sql"
 }
 
 failures=0
@@ -320,6 +327,35 @@ orphans() {
 	fi
 }
 
+# check_schools: billing's schools model against tenants. billing-service's consumer may have
+# stored a replayed event newer than the tenant row (its time is a few ms past updated_at), so a
+# school passes when its name and subdomain equal the tenant's and its source_event_at is not older.
+# Schools of tenants the source no longer holds can only come from a replay after the copy; they
+# are reported, not failed (no moved row names them: the orphan check covers those).
+check_schools() {
+	local tag='$split_keys$' keys res n missing differ older newer extra
+	keys=$(q tenant ro "SELECT coalesce(json_agg(jsonb_build_array(s.id, s.name, s.subdomain, s.at) ORDER BY s.id), '[]')
+		FROM ($SCHOOLS_SOURCE) AS s(id, name, subdomain, at)")
+	[[ $keys != *"$tag"* ]] || die "billing.schools: a school holds the quoting tag; cannot check"
+	res=$(on billing ro "${PSQL[@]}" -A -t <<<"WITH k AS (
+			SELECT v->>0 AS id, v->>1 AS name, v->>2 AS subdomain, (v->>3)::timestamptz AS at
+			FROM json_array_elements(${tag}${keys}${tag}::json) AS j(v))
+		SELECT count(*) || '|' || count(*) FILTER (WHERE b.tenant_id IS NULL)
+			|| '|' || count(*) FILTER (WHERE b.tenant_id IS NOT NULL AND (b.name <> k.name OR b.subdomain <> k.subdomain))
+			|| '|' || count(*) FILTER (WHERE b.source_event_at < k.at)
+			|| '|' || count(*) FILTER (WHERE b.source_event_at > k.at)
+			|| '|' || (SELECT count(*) FROM public.schools x WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.id = x.tenant_id))
+		FROM k LEFT JOIN public.schools b ON b.tenant_id = k.id;")
+	IFS='|' read -r n missing differ older newer extra <<<"$res"
+	((missing == 0)) || fail "billing.schools: $missing of $n schools missing"
+	((differ == 0)) || fail "billing.schools: $differ rows differ in name or subdomain"
+	((older == 0)) || fail "billing.schools: $older rows older than the tenant row (source_event_at)"
+	((extra == 0)) || log "verify billing.schools: $extra rows of tenants no longer in tenant's database (replayed events), kept"
+	if ((missing + differ + older == 0)); then
+		log "verify billing.schools: rows $n = $n, names and subdomains equal, $newer from newer events"
+	fi
+}
+
 check_orphans() {
 	local d=$1 data=$2
 	if [[ $d == payroll ]]; then
@@ -334,10 +370,8 @@ check_orphans() {
 				"payroll schools -> tenant.tenants"
 		fi
 	else
-		local schools=""
-		[[ $data != billing ]] || schools=" UNION SELECT tenant_id FROM public.schools"
 		orphans tenant "$data" \
-			"SELECT coalesce(json_agg(DISTINCT tenant_id), '[]') FROM (SELECT tenant_id FROM public.tenant_subscriptions UNION SELECT tenant_id FROM public.platform_invoices UNION SELECT tenant_id FROM public.platform_payments${schools}) x" \
+			"SELECT coalesce(json_agg(DISTINCT tenant_id), '[]') FROM (SELECT tenant_id FROM public.tenant_subscriptions UNION SELECT tenant_id FROM public.platform_invoices UNION SELECT tenant_id FROM public.platform_payments) x" \
 			"NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = k.v #>> '{}')" \
 			"billing tenants -> tenant.tenants"
 	fi
@@ -350,7 +384,7 @@ verify_domain() {
 		compare "$d" "$t" "$(fingerprint "$(src_of "$d")" "$t")" "$(fingerprint "$(dst_of "$d")" "$t")"
 	done
 	if [[ $d == billing && $reverse == false ]]; then
-		compare "$d" schools "$(schools_fingerprint tenant)" "$(schools_fingerprint billing)"
+		check_schools
 	fi
 	check_orphans "$d" "$(dst_of "$d")"
 	log "$d: verified in $(($(date +%s) - started))s"
