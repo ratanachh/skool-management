@@ -1,8 +1,12 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-asset test-payroll test-gateway test-bench run dev generate check verify
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-asset test-billing test-gateway test-bench run dev generate check verify
 
 GOLANGCI_LINT_VERSION = v2.15.0
+
+SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service asset-service billing-service
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-asset test-payroll test-gateway test-bench run dev generate check verify
+
 
 SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service asset-service payroll-service
 
@@ -15,16 +19,17 @@ OPENAPI_OUT ?= api/openapi
 
 openapi-gen:
 	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
-	@mkdir -p $(OPENAPI_OUT)/services/auth $(OPENAPI_OUT)/services/tenant $(OPENAPI_OUT)/services/academic $(OPENAPI_OUT)/services/member $(OPENAPI_OUT)/services/assessment $(OPENAPI_OUT)/services/notification $(OPENAPI_OUT)/services/finance $(OPENAPI_OUT)/services/asset $(OPENAPI_OUT)/services/payroll
+	@mkdir -p $(OPENAPI_OUT)/services/auth $(OPENAPI_OUT)/services/tenant $(OPENAPI_OUT)/services/academic $(OPENAPI_OUT)/services/member $(OPENAPI_OUT)/services/assessment $(OPENAPI_OUT)/services/notification $(OPENAPI_OUT)/services/finance $(OPENAPI_OUT)/services/asset $(OPENAPI_OUT)/services/billing $(OPENAPI_OUT)/services/payroll
 	$(SWAG) init -g main.go -d cmd/api-gateway,internal/gateway,internal/asset,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o $(OPENAPI_OUT) --tags "!internal"
 	$(SWAG) init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o $(OPENAPI_OUT)/services/auth --instanceName auth
-	$(SWAG) init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o $(OPENAPI_OUT)/services/tenant --instanceName tenant
+	$(SWAG) init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,pkg/response -o $(OPENAPI_OUT)/services/tenant --instanceName tenant
 	$(SWAG) init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o $(OPENAPI_OUT)/services/academic --instanceName academic
 	$(SWAG) init -g main.go -d cmd/member-service,internal/member,pkg/response -o $(OPENAPI_OUT)/services/member --instanceName member
 	$(SWAG) init -g main.go -d cmd/assessment-service,internal/assessment,pkg/response -o $(OPENAPI_OUT)/services/assessment --instanceName assessment
 	$(SWAG) init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o $(OPENAPI_OUT)/services/notification --instanceName notification
 	$(SWAG) init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o $(OPENAPI_OUT)/services/finance --instanceName finance
 	$(SWAG) init -g main.go -d cmd/asset-service,internal/asset,pkg/response,pkg/storage -o $(OPENAPI_OUT)/services/asset --instanceName asset
+	$(SWAG) init -g main.go -d cmd/billing-service,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o $(OPENAPI_OUT)/services/billing --instanceName billing
 	$(SWAG) init -g main.go -d cmd/payroll-service,internal/payroll,pkg/response -o $(OPENAPI_OUT)/services/payroll --instanceName payroll
 	@echo "==> All OpenAPI specifications generated successfully in $(OPENAPI_OUT)/"
 
@@ -76,6 +81,7 @@ build-images:
 	docker build -t skool/notification-service:latest -f build/package/Dockerfile.notification .
 	docker build -t skool/finance-service:latest -f build/package/Dockerfile.finance .
 	docker build -t skool/asset-service:latest -f build/package/Dockerfile.asset .
+	docker build -t skool/billing-service:latest -f build/package/Dockerfile.billing .
 	docker build -t skool/payroll-service:latest -f build/package/Dockerfile.payroll .
 	@echo "==> All Docker images built successfully."
 
@@ -118,6 +124,7 @@ run: build
 		./bin/notification-service & \
 		./bin/finance-service & \
 		./bin/asset-service & \
+		./bin/billing-service & \
 		./bin/payroll-service & \
 		wait \
 	)
@@ -150,6 +157,8 @@ run-finance:
 run-asset:
 	go run ./cmd/asset-service
 
+run-billing:
+	go run ./cmd/billing-service
 run-payroll:
 	go run ./cmd/payroll-service
 
@@ -174,8 +183,12 @@ test-auth:
 	@go test -v -race ./internal/auth/... | grep -v '^\?'
 
 test-tenant:
-	@echo "==> Running Tenant, Platform & Billing Management tests..."
-	@go test -v -race ./internal/tenant/... ./internal/platform/... ./internal/billing/... | grep -v '^\?'
+	@echo "==> Running Tenant & Platform Management tests..."
+	@go test -v -race ./internal/tenant/... ./internal/platform/... | grep -v '^\?'
+
+test-billing:
+	@echo "==> Running Billing Service tests..."
+	go test -v -race ./internal/billing/... ./pkg/billingclient/... ./migrations/billing/... | grep -v '^\?'
 
 test-academic:
 	@echo "==> Running Academic Service tests..."

@@ -159,7 +159,7 @@ func TestSignRequiresAudienceAndTenant(t *testing.T) {
 func TestTrustedCallers(t *testing.T) {
 	keys, err := servicetoken.ParsePublicKeys(servicetokentest.ServicePublicKeys(
 		"api-gateway", "auth-service", "tenant-service", "notification-service", "assessment-service", "finance-service",
-		"academic-service", "member-service", "asset-service", "payroll-service",
+		"academic-service", "member-service", "asset-service", "billing-service", "payroll-service",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -202,6 +202,17 @@ func TestTrustedCallers(t *testing.T) {
 			t.Errorf("%s trusts payroll-service = %v, want only member-service to", receiver, ok)
 		}
 	}
+	// billing-service answers only tenant-service (plan limits), and calls only member-service
+	// (student counts for usage, ADR-007).
+	if got := servicetoken.TrustedCallers("billing-service", keys); len(got) != 1 || got["tenant-service"] == nil {
+		t.Errorf("billing-service trusts %v, want only tenant-service", got)
+	}
+	for receiver := range servicetoken.AllowedCallers {
+		_, ok := servicetoken.TrustedCallers(receiver, keys)["billing-service"]
+		if ok != (receiver == "member-service") {
+			t.Errorf("%s trusts billing-service = %v, want only member-service to", receiver, ok)
+		}
+	}
 	// Least privilege: the gateway can reach tenant-service, never member-service.
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["api-gateway"]; ok {
 		t.Error("member-service trusts api-gateway")
@@ -209,7 +220,7 @@ func TestTrustedCallers(t *testing.T) {
 }
 
 func TestCallers(t *testing.T) {
-	want := []string{"academic-service", "api-gateway", "assessment-service", "asset-service", "auth-service", "finance-service", "member-service", "notification-service", "payroll-service", "tenant-service"}
+	want := []string{"academic-service", "api-gateway", "assessment-service", "asset-service", "auth-service", "billing-service", "finance-service", "member-service", "notification-service", "payroll-service", "tenant-service"}
 	if got := servicetoken.Callers(); !slices.Equal(got, want) {
 		t.Errorf("Callers() = %v, want %v", got, want)
 	}

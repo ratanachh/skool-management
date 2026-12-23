@@ -234,6 +234,7 @@ type ServicesConfig struct {
 	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
 	FinanceService      ServiceEndpoint `mapstructure:"finance_service"`
 	AssetService        ServiceEndpoint `mapstructure:"asset_service"`
+	BillingService      ServiceEndpoint `mapstructure:"billing_service"`
 	PayrollService      ServiceEndpoint `mapstructure:"payroll_service"`
 }
 
@@ -410,6 +411,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.asset_service.host", "ASSET_SERVICE_HOST", "SERVICES_ASSET_SERVICE_HOST")
 	_ = v.BindEnv("services.asset_service.url", "ASSET_SERVICE_URL", "SERVICES_ASSET_SERVICE_URL")
 	_ = v.BindEnv("services.asset_service.port", "ASSET_SERVICE_PORT")
+	_ = v.BindEnv("services.billing_service.host", "BILLING_SERVICE_HOST", "SERVICES_BILLING_SERVICE_HOST")
+	_ = v.BindEnv("services.billing_service.url", "BILLING_SERVICE_URL", "SERVICES_BILLING_SERVICE_URL")
+	_ = v.BindEnv("services.billing_service.port", "BILLING_SERVICE_PORT")
 	_ = v.BindEnv("services.payroll_service.host", "PAYROLL_SERVICE_HOST", "SERVICES_PAYROLL_SERVICE_HOST")
 	_ = v.BindEnv("services.payroll_service.url", "PAYROLL_SERVICE_URL", "SERVICES_PAYROLL_SERVICE_URL")
 	_ = v.BindEnv("services.payroll_service.port", "PAYROLL_SERVICE_PORT")
@@ -471,6 +475,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("services.finance_service.port", 8087)
 	v.SetDefault("services.asset_service.host", "127.0.0.1")
 	v.SetDefault("services.asset_service.port", 8088)
+	// 8091: 8089 is payroll-service's and 8090 Zitadel's API on the host.
+	v.SetDefault("services.billing_service.host", "127.0.0.1")
+	v.SetDefault("services.billing_service.port", 8091)
 	v.SetDefault("services.payroll_service.host", "127.0.0.1")
 	// 8090 is zitadel-api's host port.
 	v.SetDefault("services.payroll_service.port", 8089)
@@ -537,6 +544,13 @@ func LoadConfig(serviceName string) (*Config, error) {
 	case "asset-service":
 		if cfg.Services.AssetService.Port != 0 {
 			cfg.Port = cfg.Services.AssetService.Port
+		}
+	case "billing-service":
+		if cfg.Services.BillingService.Port != 0 {
+			cfg.Port = cfg.Services.BillingService.Port
+		}
+		if billingDB := os.Getenv("BILLING_DATABASE_URL"); billingDB != "" {
+			cfg.Database.URL = billingDB
 		}
 	case "payroll-service":
 		if cfg.Services.PayrollService.Port != 0 {
@@ -618,7 +632,7 @@ func (c *Config) Validate(serviceName ...string) error {
 	// with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
 	switch sName {
 	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
-		"assessment-service", "notification-service", "finance-service", "asset-service", "payroll-service":
+		"assessment-service", "notification-service", "finance-service", "asset-service", "payroll-service", "billing-service":
 		missing = append(missing, c.identityKeyProblems(sName)...)
 		missing = append(missing, c.serviceTokenKeyProblems(sName)...)
 	}
@@ -718,6 +732,7 @@ var DevServiceTokenPublicKeys = map[string]string{
 	"finance-service":      "qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=",
 	"member-service":       "5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=",
 	"asset-service":        "wEwYpe/B3n4K9GYFQyJXrOZRSBF1LS2bWtsSYlQdg5U=",
+	"billing-service":      "FcwO7CAiwtf7XIgTKU7vdFtiqBLZ6KrzUAfhAWJ9aAI=",
 	"payroll-service":      "ho586jylG15Nv2lX7eoF2MVgDbVvTLXwXWbkuEGT+q0=",
 }
 

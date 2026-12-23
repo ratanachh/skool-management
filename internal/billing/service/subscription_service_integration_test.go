@@ -12,6 +12,7 @@ import (
 	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
 	tenantInfra "github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
+	billingMigrations "github.com/ratanachh/skool-management/migrations/billing"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
@@ -30,10 +31,13 @@ func TestPostgresBillingIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	// Billing and tenant data live in their own databases, as billing-service's and tenant-service's.
+	pool, cleanup := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
 	defer cleanup()
+	tenantPool, cleanupTenant := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanupTenant()
 
-	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, pool)
+	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, tenantPool)
 	if err != nil {
 		t.Fatalf("NewPostgresTenantRepository() failed: %v", err)
 	}
@@ -198,10 +202,13 @@ func TestPostgresBillingIntegration_RenewalCarriesUnusedCreditForward(t *testing
 	}
 
 	ctx := context.Background()
-	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	// Billing and tenant data live in their own databases, as billing-service's and tenant-service's.
+	pool, cleanup := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
 	defer cleanup()
+	tenantPool, cleanupTenant := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanupTenant()
 
-	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, pool)
+	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, tenantPool)
 	if err != nil {
 		t.Fatalf("NewPostgresTenantRepository() failed: %v", err)
 	}

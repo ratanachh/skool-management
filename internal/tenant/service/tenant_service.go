@@ -241,6 +241,20 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 	return tenant, nil
 }
 
+// ActivateSchool sets the school ACTIVE because its subscription started or a suspended one was
+// paid again. Billing calls it while it runs in this service's process (billing's SchoolStatusSync).
+func (s *TenantService) ActivateSchool(ctx context.Context, tenantID string) error {
+	_, err := s.UpdateTenantStatus(ctx, tenantID, domain.StatusActive)
+	return err
+}
+
+// SuspendSchool sets the school SUSPENDED because dunning gave up on its subscription (billing's
+// SchoolStatusSync, as ActivateSchool).
+func (s *TenantService) SuspendSchool(ctx context.Context, tenantID string) error {
+	_, err := s.UpdateTenantStatus(ctx, tenantID, domain.StatusSuspended)
+	return err
+}
+
 // UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED). The row is read
 // and locked inside the transaction and only the status is written, so a concurrent rename or
 // onboarding step is neither undone nor checked against a stale status.

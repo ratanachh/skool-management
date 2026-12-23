@@ -33,6 +33,11 @@ func TestProxyRoutesDispatchToOwningService(t *testing.T) {
 			_, _ = w.Write([]byte(name + ":" + r.URL.Path))
 		}))
 	}
+	member, assessment, finance, billing := backend("member"), backend("assessment"), backend("finance"), backend("billing")
+	defer member.Close()
+	defer assessment.Close()
+	defer finance.Close()
+	defer billing.Close()
 	member, assessment, finance, payroll := backend("member"), backend("assessment"), backend("finance"), backend("payroll")
 	defer member.Close()
 	defer assessment.Close()
@@ -43,6 +48,7 @@ func TestProxyRoutesDispatchToOwningService(t *testing.T) {
 	cfg.Services.MemberService.URL = member.URL
 	cfg.Services.AssessmentService.URL = assessment.URL
 	cfg.Services.FinanceService.URL = finance.URL
+	cfg.Services.BillingService.URL = billing.URL
 	cfg.Services.PayrollService.URL = payroll.URL
 	app := fiber.New()
 	routing := service.NewRoutingService(cfg)
@@ -61,6 +67,10 @@ func TestProxyRoutesDispatchToOwningService(t *testing.T) {
 		"/api/v1/parent/children/s1/invoices":       "finance:/api/v1/parent/children/s1/invoices",
 		"/api/v1/parent/children/s1/leave-requests": "member:/api/v1/parent/children/s1/leave-requests",
 		"/api/v1/student/invoices":                  "finance:/api/v1/student/invoices",
+		"/api/v1/plans/p1":                          "billing:/api/v1/plans/p1",
+		"/api/v1/coupons":                           "billing:/api/v1/coupons",
+		"/api/v1/subscriptions/s1":                  "billing:/api/v1/subscriptions/s1",
+		"/api/v1/billing/invoices/i1/payments":      "billing:/api/v1/billing/invoices/i1/payments",
 	}
 	for path, want := range tests {
 		resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil), 3000)
@@ -930,6 +940,44 @@ func TestInternalStaffLookupsAreNotReachableThroughTheGateway(t *testing.T) {
 		if status := rawRequest(t, backendLn, "POST", "/api/v1/internal/"+route, header); status != http.StatusOK {
 			t.Errorf("direct POST %s = %d, want 200", route, status)
 		}
+	}
+}
+
+// billing-service's plan-limit route answers tenant-service only, never a request through the
+// gateway, whatever the path spelling (ADR-007 T2).
+func TestInternalPlanLimitsAreNotReachableThroughTheGateway(t *testing.T) {
+	var hits atomic.Int32
+	backend := fiber.New()
+	backend.Get("/api/v1/internal/plans/:id/limits", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("billing-service", "tenant-service")), func(c *fiber.Ctx) error {
+		hits.Add(1)
+		return c.SendString("internal")
+	})
+	backendLn := listen(t, backend)
+	cfg := &config.Config{}
+	cfg.Services.BillingService.URL = "http://" + backendLn
+	cfg.Services.TenantService.URL = "http://" + backendLn
+	routing := service.NewRoutingService(cfg)
+	gateway := fiber.New()
+	handler.RegisterProxyRoutes(gateway.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+	gatewayLn := listen(t, gateway)
+
+	token, err := servicetokentest.ServiceSigner("tenant-service").Sign("billing-service", "school-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "X-Service-Token: " + token + "\r\n"
+	for _, prefix := range []string{"", "plans/../", "billing/../", "subscriptions/%2e%2e/", "plans/..%2f", "/"} {
+		for _, path := range []string{"internal/plans/p1/limits", "INTERNAL/plans/p1/limits", "internal%2fplans/p1/limits"} {
+			if status := rawRequest(t, gatewayLn, "GET", "/api/v1/"+prefix+path, header); status != http.StatusNotFound {
+				t.Errorf("GET /api/v1/%s%s = %d, want 404", prefix, path, status)
+			}
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the plan-limit route ran %d times for a request from outside", n)
+	}
+	if status := rawRequest(t, backendLn, "GET", "/api/v1/internal/plans/p1/limits", header); status != http.StatusOK {
+		t.Errorf("direct GET = %d, want 200", status)
 	}
 }
 

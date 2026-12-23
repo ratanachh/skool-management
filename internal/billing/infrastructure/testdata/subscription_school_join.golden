@@ -1,0 +1,18 @@
+### GetSubscription known school
+{"id":"sub-known","tenant_id":"school-known","school_name":"Greenwood Academy","subdomain":"greenwood","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}
+
+### GetSubscription unknown school
+{"id":"sub-unknown","tenant_id":"school-not-yet-known","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"PAST_DUE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}
+
+### GetActiveSubscriptionByTenant
+{"id":"sub-known","tenant_id":"school-known","school_name":"Greenwood Academy","subdomain":"greenwood","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}
+
+### ListSubscriptions
+[{"id":"sub-unknown","tenant_id":"school-not-yet-known","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"PAST_DUE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"},{"id":"sub-known","tenant_id":"school-known","school_name":"Greenwood Academy","subdomain":"greenwood","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}]
+
+### ListSubscriptionsDueForRenewal
+[{"id":"sub-known","tenant_id":"school-known","school_name":"Greenwood Academy","subdomain":"greenwood","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}]
+
+### ListPastDueSubscriptions
+[{"id":"sub-unknown","tenant_id":"school-not-yet-known","plan_id":"plan-golden","plan_name":"Golden","plan_tier":"GROWTH","billing_cycle":"MONTHLY","price_formatted":"$1,199 / mo","current_period_start":"<time>","current_period_end":"<time>","status":"PAST_DUE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}]
+

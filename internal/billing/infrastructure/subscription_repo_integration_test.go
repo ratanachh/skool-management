@@ -2,12 +2,19 @@ package infrastructure_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 )
 
@@ -177,4 +184,94 @@ func sameIDs(got []string, want []string) bool {
 		seen[id]--
 	}
 	return true
+}
+
+// updateSchoolJoinGolden rewrites testdata/subscription_school_join.golden from the current code.
+var updateSchoolJoinGolden = flag.Bool("update-golden", false, "rewrite testdata/subscription_school_join.golden")
+
+var goldenTimestamp = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
+
+// addSchool records a school's name and subdomain where the database keeps them: billing-service's
+// schools read model, or, in tenant-service's database (develop, where the golden was recorded),
+// the tenants table.
+func addSchool(t *testing.T, pool *pgxpool.Pool, id string, name string, subdomain string) {
+	t.Helper()
+	ctx := context.Background()
+	var readModel bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.schools') IS NOT NULL`).Scan(&readModel); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if readModel {
+		_, err = pool.Exec(ctx, `INSERT INTO schools (tenant_id, name, subdomain, source_event_at) VALUES ($1, $2, $3, NOW())`, id, name, subdomain)
+	} else {
+		_, err = pool.Exec(ctx, `INSERT INTO tenants (id, name, subdomain, email, trial_ends_at) VALUES ($1, $2, $3, $4, NOW())`, id, name, subdomain, "admin@"+subdomain+".edu")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Subscriptions answer with their school's name and subdomain, and without them for a school the
+// database doesn't know, exactly as they did on develop when the query joined tenant-service's
+// tenants table (testdata/subscription_school_join.golden, recorded there).
+func TestPostgresBillingRepository_SubscriptionsAnswerTheirSchoolAsBefore(t *testing.T) {
+	repo, pool := newTestRepositoryAndPool(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	plan := &domain.SubscriptionPlan{ID: "plan-golden", Name: "Golden", Tier: domain.PlanTierGrowth, PricingModel: domain.PricingModelFlatFee, FlatPrice: 1199, BillingCycle: domain.BillingCycleMonthly, Features: []string{}, IsActive: true, CreatedAt: at, UpdatedAt: at}
+	if err := repo.CreatePlan(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	addSchool(t, pool, "school-known", "Greenwood Academy", "greenwood")
+	for _, sub := range []*domain.TenantSubscription{
+		{ID: "sub-known", TenantID: "school-known", PlanID: plan.ID, BillingCycle: domain.BillingCycleMonthly, CurrentPeriodStart: at.AddDate(0, -1, 0), CurrentPeriodEnd: at.AddDate(0, 0, -1), Status: domain.SubscriptionStatusActive, CreatedAt: at, UpdatedAt: at},
+		{ID: "sub-unknown", TenantID: "school-not-yet-known", PlanID: plan.ID, BillingCycle: domain.BillingCycleMonthly, CurrentPeriodStart: at, CurrentPeriodEnd: at.AddDate(0, 1, 0), Status: domain.SubscriptionStatusPastDue, CreatedAt: at.Add(time.Hour), UpdatedAt: at},
+	} {
+		if err := repo.CreateSubscription(ctx, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var got strings.Builder
+	record := func(name string, v any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&got, "### %s\n%s\n\n", name, goldenTimestamp.ReplaceAllString(string(raw), "<time>"))
+	}
+	known, err := repo.GetSubscription(ctx, "sub-known")
+	record("GetSubscription known school", known, err)
+	unknown, err := repo.GetSubscription(ctx, "sub-unknown")
+	record("GetSubscription unknown school", unknown, err)
+	active, err := repo.GetActiveSubscriptionByTenant(ctx, "school-known")
+	record("GetActiveSubscriptionByTenant", active, err)
+	list, err := repo.ListSubscriptions(ctx, "", "")
+	record("ListSubscriptions", list, err)
+	due, err := repo.ListSubscriptionsDueForRenewal(ctx, at)
+	record("ListSubscriptionsDueForRenewal", due, err)
+	pastDue, err := repo.ListPastDueSubscriptions(ctx, at)
+	record("ListPastDueSubscriptions", pastDue, err)
+
+	golden := filepath.Join("testdata", "subscription_school_join.golden")
+	if *updateSchoolJoinGolden {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, []byte(got.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read %s (recorded on develop with -update-golden): %v", golden, err)
+	}
+	if got.String() != string(want) {
+		t.Errorf("subscription answers changed:\nwant:\n%s\ngot:\n%s", want, got.String())
+	}
 }
