@@ -4,10 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -468,6 +474,7 @@ func (m *mockBillingRepository) ListPlans(ctx context.Context, activeOnly bool) 
 			list = append(list, &cp)
 		}
 	}
+	sortByCreation(list, func(p *domain.SubscriptionPlan) time.Time { return p.CreatedAt })
 	return list, nil
 }
 func (m *mockBillingRepository) UpdatePlan(ctx context.Context, plan *domain.SubscriptionPlan) error {
@@ -528,6 +535,7 @@ func (m *mockBillingRepository) ListCoupons(ctx context.Context, activeOnly bool
 			list = append(list, &cp)
 		}
 	}
+	sortByCreation(list, func(c *domain.Coupon) time.Time { return c.CreatedAt })
 	return list, nil
 }
 func (m *mockBillingRepository) UpdateCoupon(ctx context.Context, coupon *domain.Coupon) error {
@@ -601,6 +609,7 @@ func (m *mockBillingRepository) ListSubscriptions(ctx context.Context, tenantID 
 			list = append(list, &cp)
 		}
 	}
+	sortByCreation(list, func(s *domain.TenantSubscription) time.Time { return s.CreatedAt })
 	return list, nil
 }
 func (m *mockBillingRepository) ListSubscriptionsDueForRenewal(ctx context.Context, asOf time.Time) ([]*domain.TenantSubscription, error) {
@@ -680,6 +689,7 @@ func (m *mockBillingRepository) ListInvoices(ctx context.Context, tenantID strin
 			list = append(list, &cp)
 		}
 	}
+	sortByCreation(list, func(inv *domain.PlatformInvoice) time.Time { return inv.CreatedAt })
 	return list, nil
 }
 func (m *mockBillingRepository) UpdateInvoice(ctx context.Context, inv *domain.PlatformInvoice) error {
@@ -732,6 +742,7 @@ func (m *mockBillingRepository) ListPaymentsByInvoice(ctx context.Context, invoi
 			list = append(list, &cp)
 		}
 	}
+	sortByCreation(list, func(p *domain.Payment) time.Time { return p.CreatedAt })
 	return list, nil
 }
 func (m *mockBillingRepository) UpdatePaymentStatus(ctx context.Context, id string, status domain.PaymentStatus) error {
@@ -858,3 +869,201 @@ var errSimulatedInvoiceFailure = &simulatedError{"simulated invoice creation fai
 type simulatedError struct{ msg string }
 
 func (e *simulatedError) Error() string { return e.msg }
+
+// updatePublicRoutesGolden rewrites testdata/public_routes.golden from the current code
+// (go test ./internal/billing/handler -run TestPublicRoutes_AnswerAsBeforeTheMove -update-golden).
+var updatePublicRoutesGolden = flag.Bool("update-golden", false, "rewrite testdata/public_routes.golden")
+
+// publicRouteStep is one request of the golden walk over every public billing route. Path and body
+// may name values saved by an earlier step as {name}; save keeps a value of the answer's data.
+type publicRouteStep struct {
+	method string
+	path   string
+	role   string
+	body   string
+	save   map[string]func(data json.RawMessage) string
+}
+
+// savedID reads data.id; savedFirstID reads data[0].id.
+func savedID(data json.RawMessage) string {
+	var v struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(data, &v)
+	return v.ID
+}
+
+func savedFirstID(data json.RawMessage) string {
+	var v []struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(data, &v)
+	if len(v) == 0 {
+		return ""
+	}
+	return v[0].ID
+}
+
+var (
+	goldenUUID      = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	goldenTimestamp = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
+	goldenDate      = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+	goldenMonth     = regexp.MustCompile(`(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}`)
+)
+
+// normalizeGolden replaces what differs between runs (generated IDs, clock times, dates and the
+// month of a billing period) with stable placeholders; IDs are numbered by first appearance, so
+// a response naming the wrong record still differs.
+func normalizeGolden(body string, ids map[string]string) string {
+	body = goldenUUID.ReplaceAllStringFunc(body, func(id string) string {
+		if _, ok := ids[id]; !ok {
+			ids[id] = fmt.Sprintf("<id%d>", len(ids)+1)
+		}
+		return ids[id]
+	})
+	body = goldenTimestamp.ReplaceAllString(body, "<time>")
+	body = goldenDate.ReplaceAllString(body, "<date>")
+	return goldenMonth.ReplaceAllString(body, "<month>")
+}
+
+// Every public billing route, walked in one session from an empty billing database, answers with
+// the status and body recorded in testdata/public_routes.golden. The golden was recorded on
+// develop while tenant-service served these routes in process; billing-service must answer the
+// same, byte for byte apart from generated IDs and clock times.
+func TestPublicRoutes_AnswerAsBeforeTheMove(t *testing.T) {
+	repo := newMockBillingRepository()
+	app := setupTestBillingApp(t, repo)
+
+	steps := []publicRouteStep{
+		{method: "GET", path: "/api/v1/plans", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/plans"},
+		{method: "GET", path: "/api/v1/plans", role: roleSchoolAdmin},
+		{method: "POST", path: "/api/v1/plans", role: roleSuperAdmin, body: `{"name":"Golden Plan","tier":"GROWTH","description":"Golden","pricing_model":"FLAT_FEE","flat_price":100,"billing_cycle":"MONTHLY","features":["A","B"],"max_students":200,"max_teachers":20,"max_storage_mb":1024}`, save: map[string]func(json.RawMessage) string{"plan": savedID}},
+		{method: "POST", path: "/api/v1/plans", role: roleSuperAdmin, body: `{"name":"Upgrade Plan","pricing_model":"PER_STUDENT","price_per_student":2.5,"billing_cycle":"MONTHLY"}`, save: map[string]func(json.RawMessage) string{"plan2": savedID}},
+		{method: "POST", path: "/api/v1/plans", role: roleSuperAdmin, body: `{"name":""}`},
+		{method: "POST", path: "/api/v1/plans", role: roleSuperAdmin, body: `{not json`},
+		{method: "GET", path: "/api/v1/plans/{plan}", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/plans/missing-plan", role: roleSuperAdmin},
+		{method: "PUT", path: "/api/v1/plans/{plan}", role: roleSuperAdmin, body: `{"name":"Golden Plan 2","pricing_model":"FLAT_FEE","flat_price":120,"billing_cycle":"MONTHLY","max_students":250}`},
+		{method: "GET", path: "/api/v1/plans", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/coupons", role: roleSuperAdmin, body: `{"code":"GOLD10","description":"Ten off","type":"PERCENTAGE","value":10,"max_redemptions":5}`, save: map[string]func(json.RawMessage) string{"coupon": savedID}},
+		{method: "GET", path: "/api/v1/coupons", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/coupons/GOLD10", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/coupons/NOPE", role: roleSuperAdmin},
+		{method: "PUT", path: "/api/v1/coupons/{coupon}", role: roleSuperAdmin, body: `{"description":"Ten off, again","value":10,"max_redemptions":6}`},
+		{method: "POST", path: "/api/v1/subscriptions", role: roleSuperAdmin, body: `{"tenant_id":"` + testTenantID + `","plan_id":"{plan}","coupon_code":"GOLD10"}`, save: map[string]func(json.RawMessage) string{"sub": savedID}},
+		{method: "POST", path: "/api/v1/subscriptions", role: roleSuperAdmin, body: `{"tenant_id":"` + testTenantID + `","plan_id":"{plan}"}`},
+		{method: "POST", path: "/api/v1/subscriptions", role: roleSuperAdmin, body: `{"tenant_id":"` + otherTenantID + `","plan_id":"{plan2}","trial_days":14}`, save: map[string]func(json.RawMessage) string{"trial": savedID}},
+		{method: "GET", path: "/api/v1/subscriptions", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/subscriptions/{sub}", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/subscriptions/missing-sub", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/subscriptions", role: roleSchoolAdmin},
+		{method: "GET", path: "/api/v1/billing/invoices", role: roleSuperAdmin, save: map[string]func(json.RawMessage) string{"inv": savedFirstID}},
+		{method: "GET", path: "/api/v1/billing/invoices/{inv}", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/billing/invoices/missing-inv", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/billing/invoices/{inv}/payments/offline", role: roleSuperAdmin, body: `{"amount":10,"mode":"BANK_TRANSFER","transaction_ref":"TX-1","notes":"part"}`, save: map[string]func(json.RawMessage) string{"pay": savedID}},
+		{method: "POST", path: "/api/v1/billing/invoices/{inv}/payments/offline", role: roleSuperAdmin, body: `{"amount":-1,"mode":"BANK_TRANSFER"}`},
+		{method: "POST", path: "/api/v1/billing/invoices/{inv}/payments/online", role: roleSuperAdmin, body: `{"amount":5,"mode":"ABA_PAYWAY","gateway_reference":"ABA-1"}`, save: map[string]func(json.RawMessage) string{"online": savedID}},
+		{method: "PATCH", path: "/api/v1/billing/payments/{online}/confirm", role: roleSuperAdmin, body: `{"status":"CONFIRMED","gateway_reference":"ABA-1"}`},
+		{method: "GET", path: "/api/v1/billing/invoices/{inv}/payments", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/billing/payments/{pay}", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/billing/payments/missing-pay", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/billing/invoices/refresh-overdue", role: roleSuperAdmin},
+		{method: "GET", path: "/api/v1/billing/tenants/" + testTenantID + "/usage", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/billing/process-renewals", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/billing/process-dunning", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/subscriptions/{sub}/change-plan", role: roleSuperAdmin, body: `{"new_plan_id":"{plan2}"}`},
+		{method: "POST", path: "/api/v1/subscriptions/{sub}/change-plan", role: roleSuperAdmin, body: `{"new_plan_id":"missing-plan"}`},
+		{method: "POST", path: "/api/v1/billing/invoices/{inv}/cancel", role: roleSuperAdmin, body: `{"reason":"golden"}`},
+		{method: "POST", path: "/api/v1/subscriptions/{trial}/cancel", role: roleSuperAdmin, body: `{"at_period_end":true}`},
+		{method: "POST", path: "/api/v1/subscriptions/{sub}/cancel", role: roleSuperAdmin, body: `{}`},
+		{method: "DELETE", path: "/api/v1/coupons/{coupon}", role: roleSuperAdmin},
+		{method: "DELETE", path: "/api/v1/plans/{plan}", role: roleSuperAdmin},
+		{method: "DELETE", path: "/api/v1/plans/missing-plan", role: roleSuperAdmin},
+		{method: "POST", path: "/api/v1/billing/process-renewals", role: roleSchoolAdmin},
+		{method: "GET", path: "/api/v1/billing/invoices", role: "TEACHER"},
+	}
+
+	saved := map[string]string{}
+	fill := func(s string) string {
+		for name, value := range saved {
+			s = strings.ReplaceAll(s, "{"+name+"}", value)
+		}
+		return s
+	}
+	ids := map[string]string{}
+	var got strings.Builder
+	for _, step := range steps {
+		var body io.Reader
+		if step.body != "" {
+			body = strings.NewReader(fill(step.body))
+		}
+		req := httptest.NewRequest(step.method, fill(step.path), body)
+		req.Header.Set("Content-Type", "application/json")
+		if step.role != "" {
+			req.Header.Set("X-User-ID", "kc-user-"+strings.ToLower(step.role))
+			req.Header.Set("X-User-Role", step.role)
+		}
+		resp, err := app.Test(req, -1)
+		if err != nil {
+			t.Fatalf("%s %s: %v", step.method, step.path, err)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, read := range step.save {
+			var envelope struct {
+				Data json.RawMessage `json:"data"`
+			}
+			_ = json.Unmarshal(raw, &envelope)
+			if saved[name] = read(envelope.Data); saved[name] == "" {
+				t.Fatalf("%s %s: nothing to save as %s in %s", step.method, step.path, name, raw)
+			}
+		}
+		fmt.Fprintf(&got, "### %s %s as %q\n%d %s\n%s\n\n", step.method, step.path, step.role, resp.StatusCode,
+			resp.Header.Get(fiber.HeaderContentType), normalizeGolden(string(raw), ids))
+	}
+
+	golden := filepath.Join("testdata", "public_routes.golden")
+	if *updatePublicRoutesGolden {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, []byte(got.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read %s (run with -update-golden on develop to record it): %v", golden, err)
+	}
+	if got.String() != string(want) {
+		t.Errorf("public billing answers changed; diff against %s:\n%s", golden, firstDifference(string(want), got.String()))
+	}
+}
+
+// firstDifference shows the first golden block whose answer differs.
+func firstDifference(want string, got string) string {
+	wantBlocks, gotBlocks := strings.Split(want, "\n\n"), strings.Split(got, "\n\n")
+	for i := range max(len(wantBlocks), len(gotBlocks)) {
+		var w, g string
+		if i < len(wantBlocks) {
+			w = wantBlocks[i]
+		}
+		if i < len(gotBlocks) {
+			g = gotBlocks[i]
+		}
+		if w != g {
+			return "want:\n" + w + "\ngot:\n" + g
+		}
+	}
+	return ""
+}
+
+// sortByCreation orders a mock list oldest first, so answers built from the mock's maps are stable
+// (the real repository orders its lists too).
+func sortByCreation[T any](list []T, createdAt func(T) time.Time) {
+	slices.SortStableFunc(list, func(a T, b T) int { return createdAt(a).Compare(createdAt(b)) })
+}
