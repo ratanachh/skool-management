@@ -877,15 +877,19 @@ func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 	}
 }
 
-// A valid service token from outside must not help a caller reach the staff lookup through the gateway.
-func TestStaffExistsIsNotReachableThroughTheGateway(t *testing.T) {
+// A valid service token from outside must not help a caller reach member-service's staff lookups
+// (staff exists, and payroll-service's payroll profiles and approved leaves) through the gateway.
+func TestInternalStaffLookupsAreNotReachableThroughTheGateway(t *testing.T) {
 	var hits atomic.Int32
 	backend := fiber.New()
-	internal := backend.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "academic-service")))
-	internal.Post("/staff/exists", func(c *fiber.Ctx) error {
-		hits.Add(1)
-		return c.SendString("internal")
-	})
+	internal := backend.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "academic-service", "payroll-service")))
+	routes := []string{"staff/exists", "staff/payroll-profiles", "staff/approved-leaves"}
+	for _, route := range routes {
+		internal.Post("/"+route, func(c *fiber.Ctx) error {
+			hits.Add(1)
+			return c.SendString("internal")
+		})
+	}
 	backendLn := listen(t, backend)
 	cfg := &config.Config{}
 	cfg.Services.MemberService.URL = "http://" + backendLn
@@ -895,24 +899,28 @@ func TestStaffExistsIsNotReachableThroughTheGateway(t *testing.T) {
 	handler.RegisterProxyRoutes(gateway.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
 	gatewayLn := listen(t, gateway)
 
-	token, err := servicetokentest.ServiceSigner("academic-service").Sign("member-service", "school-a")
+	token, err := servicetokentest.ServiceSigner("payroll-service").Sign("member-service", "school-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	header := "X-Service-Token: " + token + "\r\nContent-Length: 0\r\n"
-	for _, prefix := range []string{"", "academic/../", "staff/../", "students/../", "staff/%2e%2e/", "staff/..%2f", "staff/./../", "/"} {
-		for _, path := range []string{"internal/staff/exists", "INTERNAL/staff/exists", "internal/staff/exists/", "internal%2fstaff/exists"} {
-			if status := rawRequest(t, gatewayLn, "POST", "/api/v1/"+prefix+path, header); status != http.StatusNotFound {
-				t.Errorf("POST /api/v1/%s%s = %d, want 404", prefix, path, status)
+	for _, route := range routes {
+		for _, prefix := range []string{"", "academic/../", "staff/../", "students/../", "staff/%2e%2e/", "staff/..%2f", "staff/./../", "/"} {
+			for _, path := range []string{"internal/" + route, "INTERNAL/" + route, "internal/" + route + "/", "internal%2f" + route} {
+				if status := rawRequest(t, gatewayLn, "POST", "/api/v1/"+prefix+path, header); status != http.StatusNotFound {
+					t.Errorf("POST /api/v1/%s%s = %d, want 404", prefix, path, status)
+				}
 			}
 		}
 	}
 	if n := hits.Load(); n != 0 {
-		t.Errorf("the staff lookup ran %d times for a request from outside", n)
+		t.Errorf("a staff lookup ran %d times for a request from outside", n)
 	}
-	// The same request sent past the gateway does reach it, so the refusals above are the gateway's.
-	if status := rawRequest(t, backendLn, "POST", "/api/v1/internal/staff/exists", header); status != http.StatusOK {
-		t.Errorf("direct request = %d, want 200", status)
+	// The same requests sent past the gateway do reach them, so the refusals above are the gateway's.
+	for _, route := range routes {
+		if status := rawRequest(t, backendLn, "POST", "/api/v1/internal/"+route, header); status != http.StatusOK {
+			t.Errorf("direct POST %s = %d, want 200", route, status)
+		}
 	}
 }
 

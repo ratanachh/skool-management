@@ -105,7 +105,7 @@ func TestConfigValidation(t *testing.T) {
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
 				Zitadel: config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"),
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service", "payroll-service"),
 					// member-service signs its teacher-scope lookups to academic-service (ADR-004).
 					ServiceTokenKey: servicetokentest.ServiceKey("member-service")},
 			},
@@ -833,7 +833,7 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		}, want: "SETTINGS_ENCRYPTION_KEY"},
 		{name: "the Zitadel SMTP override", service: "auth-service", change: func(c *config.Config) { c.Zitadel.SMTPHostOverride = "mailpit:1025" }, want: "ZITADEL_SMTP_HOST_OVERRIDE"},
 		{name: "dev service-token public key", service: "member-service", change: func(c *config.Config) {
-			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "academic-service", "notification-service") +
+			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "academic-service", "notification-service", "payroll-service") +
 				",finance-service=" + config.DevServiceTokenPublicKeys["finance-service"]
 		}, want: "SERVICE_TOKEN"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},

@@ -1,8 +1,10 @@
 package service_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,6 +139,42 @@ func (m *mockMemberRepository) ListExistingStaffIDs(_ context.Context, schoolID 
 		}
 	}
 	return existing, nil
+}
+
+func (m *mockMemberRepository) ListPayrollProfiles(_ context.Context, schoolID string, ids []string) ([]domain.PayrollProfile, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	profiles := []domain.PayrollProfile{}
+	for _, s := range m.staff {
+		wanted := slices.Contains(ids, s.ID) || (len(ids) == 0 && s.Status == domain.StaffStatusActive)
+		if s.SchoolID != schoolID || !wanted {
+			continue
+		}
+		profiles = append(profiles, domain.PayrollProfile{
+			ID: s.ID, FirstName: s.FirstName, LastName: s.LastName, EmployeeCode: s.EmployeeCode,
+			Department: s.Department, Designation: s.Designation, BankAccountHolderName: s.BankAccountHolderName,
+			BankAccountNumber: s.BankAccountNumber, BankName: s.BankName,
+		})
+	}
+	slices.SortFunc(profiles, func(a, b domain.PayrollProfile) int { return strings.Compare(a.ID, b.ID) })
+	return profiles, nil
+}
+
+func (m *mockMemberRepository) ListApprovedLeaves(_ context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType domain.LeaveType) ([]domain.ApprovedLeave, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	leaves := []domain.ApprovedLeave{}
+	for _, l := range m.leaves {
+		if l.SchoolID != schoolID || !slices.Contains(staffIDs, l.StaffID) || l.Status != domain.LeaveStatusApproved ||
+			l.StartDate.After(to) || l.EndDate.Before(from) || (leaveType != "" && l.LeaveType != leaveType) {
+			continue
+		}
+		leaves = append(leaves, domain.ApprovedLeave{StaffID: l.StaffID, LeaveType: l.LeaveType, StartDate: l.StartDate, EndDate: l.EndDate})
+	}
+	slices.SortFunc(leaves, func(a, b domain.ApprovedLeave) int {
+		return cmp.Or(strings.Compare(a.StaffID, b.StaffID), a.StartDate.Compare(b.StartDate))
+	})
+	return leaves, nil
 }
 
 func (m *mockMemberRepository) GetStaff(ctx context.Context, schoolID string, id string) (*domain.StaffMember, error) {

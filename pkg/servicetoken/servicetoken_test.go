@@ -159,7 +159,7 @@ func TestSignRequiresAudienceAndTenant(t *testing.T) {
 func TestTrustedCallers(t *testing.T) {
 	keys, err := servicetoken.ParsePublicKeys(servicetokentest.ServicePublicKeys(
 		"api-gateway", "auth-service", "tenant-service", "notification-service", "assessment-service", "finance-service",
-		"academic-service", "member-service", "asset-service",
+		"academic-service", "member-service", "asset-service", "payroll-service",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -194,6 +194,14 @@ func TestTrustedCallers(t *testing.T) {
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["notification-service"]; !ok {
 		t.Error("member-service must trust notification-service for its recipient and family lookups")
 	}
+	// payroll-service may call member-service (payroll profiles and approved leaves, ADR-007), and no
+	// other service.
+	for receiver := range servicetoken.AllowedCallers {
+		_, ok := servicetoken.TrustedCallers(receiver, keys)["payroll-service"]
+		if ok != (receiver == "member-service") {
+			t.Errorf("%s trusts payroll-service = %v, want only member-service to", receiver, ok)
+		}
+	}
 	// Least privilege: the gateway can reach tenant-service, never member-service.
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["api-gateway"]; ok {
 		t.Error("member-service trusts api-gateway")
@@ -201,7 +209,7 @@ func TestTrustedCallers(t *testing.T) {
 }
 
 func TestCallers(t *testing.T) {
-	want := []string{"academic-service", "api-gateway", "assessment-service", "asset-service", "auth-service", "finance-service", "member-service", "notification-service", "tenant-service"}
+	want := []string{"academic-service", "api-gateway", "assessment-service", "asset-service", "auth-service", "finance-service", "member-service", "notification-service", "payroll-service", "tenant-service"}
 	if got := servicetoken.Callers(); !slices.Equal(got, want) {
 		t.Errorf("Callers() = %v, want %v", got, want)
 	}

@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type MemberRepository interface {
 	// Staff Management
@@ -8,6 +11,10 @@ type MemberRepository interface {
 	GetStaff(ctx context.Context, schoolID string, id string) (*StaffMember, error)
 	// ListExistingStaffIDs returns the IDs among ids that are staff members of schoolID.
 	ListExistingStaffIDs(ctx context.Context, schoolID string, ids []string) ([]string, error)
+	// ListPayrollProfiles returns the payroll profiles of the staff members of schoolID among ids,
+	// whatever their status; with no ids, those of every ACTIVE staff member. IDs of another school
+	// or none are left out.
+	ListPayrollProfiles(ctx context.Context, schoolID string, ids []string) ([]PayrollProfile, error)
 	GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*StaffMember, error)
 	ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*StaffMember, error)
 	SearchStaff(ctx context.Context, schoolID string, filter StaffFilter) ([]*StaffMember, int64, error)
@@ -22,6 +29,9 @@ type MemberRepository interface {
 	CreateLeave(ctx context.Context, leave *StaffLeave) error
 	GetLeave(ctx context.Context, schoolID string, id string) (*StaffLeave, error)
 	ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*StaffLeave, error)
+	// ListApprovedLeaves returns the APPROVED leaves of schoolID's staff members among staffIDs that
+	// overlap from..to (dates, inclusive), of leaveType only unless it is empty.
+	ListApprovedLeaves(ctx context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType LeaveType) ([]ApprovedLeave, error)
 	// UpdateLeaveStatus decides a PENDING leave. A leave of another school or none is
 	// ErrLeaveNotFound; one already decided is ErrLeaveAlreadyDecided.
 	UpdateLeaveStatus(ctx context.Context, schoolID string, id string, status LeaveStatus, approvedBy string, rejectionReason string) error
