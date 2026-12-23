@@ -54,7 +54,7 @@ func (h *PortalHTTPHandler) RegisterRoutes(router fiber.Router) {
 // which also supplies the tenant. Register it before MemberHTTPHandler.RegisterInternalRoutes so
 // "/students/authorized" isn't taken for a student ID.
 func (h *PortalHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
-	router.Get("/students/authorized", h.GetAuthorizedStudents)
+	router.Get("/students/authorized", onlyFrom(memberRecordCallers), h.GetAuthorizedStudents)
 }
 
 func callerContext(c *fiber.Ctx) (schoolID string, userID string) {

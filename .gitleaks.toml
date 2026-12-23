@@ -15,6 +15,24 @@ regexes = [
   # member-service's development service-token key in .env.example; production refuses its
   # public key (config.DevServiceTokenPublicKeys), like the other development keys there.
   '''SERVICE_TOKEN_KEY_MEMBER_SERVICE=TQ4Pvir4wExUwp9JWjZYISC8rJ9MFseepCbOJVX6Z1I=''',
+  # billing-service's development key, refused in production the same way.
+  '''SERVICE_TOKEN_KEY_BILLING_SERVICE=c5ib2UF8EC83KflPGHg3EzoaKzNtIho5Z2IjVOJUl7k=''',
+  # api-gateway's development service-token PUBLIC key inside the compose SERVICE_TOKEN_PUBLIC_KEYS
+  # defaults (public, not a secret; production refuses the development keys).
+  '''api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9''',
 ]
 # Test files use fixed, fake secrets on purpose.
 paths = ['''_test\.go$''']
+
+# A PostgreSQL URL with an inline password, such as the split copy's split.env (the default rules
+# have none). The development password of .env.example and the compose file is not a secret.
+[[rules]]
+id = "postgres-url-password"
+description = "PostgreSQL connection URL with an inline password"
+regex = '''postgres(?:ql)?://[^:/\s"'@]+:([^@\s"']+)@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+[rules.allowlist]
+regexTarget = "secret"
+regexes = ['''^postgrespassword$''', '''^pass$''']

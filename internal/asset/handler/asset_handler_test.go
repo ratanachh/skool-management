@@ -22,7 +22,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/asset/handler"
 	"github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
-	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -1234,14 +1233,6 @@ func TestProtectedAssetRoutes_TenantIsolation(t *testing.T) {
 	}
 }
 
-func TestIsStaffRole(t *testing.T) {
-	for role, want := range map[rbac.Role]bool{rbac.RoleSuperAdmin: true, rbac.RoleSchoolAdmin: true, rbac.RoleTeacher: true, rbac.RoleStudent: false, rbac.RoleParent: false, "": false, "teacher": false} {
-		if handler.IsStaffRole(role) != want {
-			t.Errorf("IsStaffRole(%q) = %v", role, !want)
-		}
-	}
-}
-
 func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 	svc := service.NewAssetService(cli, service.AssetServiceConfig{
 		PublicBucket:       "skool-public",
@@ -1263,6 +1254,28 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 	})
 	handler.NewAssetHandler(svc, handler.WithPresignedRoutes(true)).RegisterRoutes(app.Group("/api/v1"))
 	return app
+}
+
+// A caller going around the gateway, with no verified identity at all, gets 401 on every protected
+// route before storage is touched; the public route still answers anonymously.
+func TestAssetSecurity_ProtectedRoutesWithoutIdentityAre401(t *testing.T) {
+	var calls atomic.Int32
+	svc := service.NewAssetService(countingStorage(&calls), service.AssetServiceConfig{
+		PublicBucket: "skool-public", PrivateBucket: "skool-private", PresignedTTL: 15 * time.Minute, MaxSmallUploadSize: 10 << 20,
+	})
+	app := fiber.New()
+	handler.NewAssetHandler(svc, handler.WithPresignedRoutes(true)).RegisterRoutes(app.Group("/api/v1"))
+	for _, route := range protectedRoutes() {
+		t.Run(route.name, func(t *testing.T) {
+			status, body := send(t, app, route)
+			if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication required") {
+				t.Fatalf("status = %d (%s), want 401", status, body)
+			}
+		})
+	}
+	if calls.Load() != 0 {
+		t.Errorf("storage touched %d times without an identity", calls.Load())
+	}
 }
 
 // TestAssetSecurity_PrivateFileAccessAndHeaders re-runs the role guard on private files, CSP + nosniff on

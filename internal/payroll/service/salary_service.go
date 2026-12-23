@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
@@ -53,8 +52,7 @@ type OutboxAppender interface {
 }
 
 // publishPayrollEvent builds an event and appends it to the outbox within tx. Shared by
-// SalaryService and PayrollService (both publish under the "payroll-service" source — the
-// bounded context name, even though it's hosted inside the member-service binary).
+// SalaryService and PayrollService (both publish under the "payroll-service" source).
 func publishPayrollEvent(ctx context.Context, outboxStore OutboxAppender, tx pgx.Tx, eventType string, schoolID string, payload any) error {
 	evt, err := eventbus.NewEvent(eventType, schoolID, "payroll-service", payload)
 	if err != nil {
@@ -63,22 +61,21 @@ func publishPayrollEvent(ctx context.Context, outboxStore OutboxAppender, tx pgx
 	return outboxStore.Append(ctx, tx, evt)
 }
 
-// SalaryService manages staff salary structures. It depends directly on member-service's own
-// repository interface (same process, same database, no HTTP hop) purely to resolve staff
-// existence and display name — mirroring how billing depends on tenant/service.TenantService.
+// SalaryService manages staff salary structures. A structure names a staff member of
+// member-service, which it checks through the StaffDirectory before every create.
 type SalaryService struct {
-	repo       domain.PayrollRepository
-	memberRepo memberDomain.MemberRepository
-	txs        TxRunner
-	outbox     OutboxAppender
+	repo   domain.PayrollRepository
+	staff  StaffDirectory
+	txs    TxRunner
+	outbox OutboxAppender
 }
 
-func NewSalaryService(repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *SalaryService {
-	return &SalaryService{repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
+func NewSalaryService(repo domain.PayrollRepository, staff StaffDirectory, txs TxRunner, outboxStore OutboxAppender) *SalaryService {
+	return &SalaryService{repo: repo, staff: staff, txs: txs, outbox: outboxStore}
 }
 
 func (s *SalaryService) CreateSalaryStructure(ctx context.Context, schoolID string, dto CreateSalaryStructureDTO) (*domain.SalaryStructure, error) {
-	staff, err := s.memberRepo.GetStaff(ctx, schoolID, dto.StaffID)
+	staff, err := staffProfile(ctx, s.staff, schoolID, dto.StaffID)
 	if err != nil {
 		return nil, err
 	}

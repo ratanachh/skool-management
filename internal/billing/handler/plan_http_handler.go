@@ -2,9 +2,12 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/billing/domain"
 	"github.com/ratanachh/skool-management/internal/billing/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -38,6 +41,57 @@ func (h *PlanHTTPHandler) RegisterRoutes(router fiber.Router) {
 	coupons.Get("/:code", h.GetCouponByCode)
 	coupons.Put("/:id", h.UpdateCoupon)
 	coupons.Delete("/:id", h.DeleteCoupon)
+}
+
+// RegisterInternalRoutes registers billing-service's routes for other services. The router must
+// already require a service token (middleware.RequireServiceToken). Every route names the services
+// it serves: a service billing-service trusts reaches only the routes that list it.
+func (h *PlanHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/plans/:id/limits", onlyFrom(planLimitReaders), h.PlanLimits)
+}
+
+// planLimitReaders may read a plan's limits: only tenant-service, which gives a new school its
+// plan's quota (ADR-007).
+var planLimitReaders = []string{"tenant-service"}
+
+// onlyFrom lets through only a request whose verified service token names one of services.
+func onlyFrom(services []string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if !slices.Contains(services, middleware.ServiceCaller(c)) {
+			return response.Error(c, fiber.StatusForbidden, "This service may not use this route")
+		}
+		return c.Next()
+	}
+}
+
+// PlanLimits answers tenant-service's quota lookup for a new school.
+// @Summary      [Internal] Limits of a subscription plan
+// @Description  The student, teacher and storage quotas of a plan a school can join. A missing plan and an
+// @Description  inactive one are both 404. Plan data only (public pricing), the same whatever school the token
+// @Description  names. Only tenant-service may call it. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        id path string true "Plan ID"
+// @Success      200 {object} response.APIResponse{data=domain.PlanLimits}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/plans/{id}/limits [get]
+func (h *PlanHTTPHandler) PlanLimits(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	limits, err := h.svc.PlanLimits(ctx, c.Params("id"))
+	if errors.Is(err, domain.ErrPlanNotFound) {
+		return response.FromError(c, fiber.StatusNotFound, domain.ErrPlanNotFound)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, limits)
 }
 
 // -------------------------------------------------------------

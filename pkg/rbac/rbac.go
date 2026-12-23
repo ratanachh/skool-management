@@ -35,6 +35,16 @@ func (r Role) IsValid() bool {
 	}
 }
 
+// staffRoles may use the protected file routes (upload, private download, delete). Anything else,
+// including PARENT, STUDENT and a missing role, is refused (deny by default).
+var staffRoles = map[Role]bool{RoleSuperAdmin: true, RoleSchoolAdmin: true, RoleTeacher: true}
+
+// IsStaffRole reports whether a verified role is a staff role: the roles that may use the protected
+// asset routes. The API gateway also uses it to grant the upload body limit.
+func IsStaffRole(role Role) bool {
+	return staffRoles[role]
+}
+
 // HighestRole returns the highest-authority role among candidates, matched case-insensitively. It
 // returns "" when none is recognized: callers must deny access rather than assume a default role.
 func HighestRole(candidates []string) Role {

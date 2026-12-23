@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,6 +152,42 @@ func (m *mockMemberRepository) ListExistingStaffIDs(_ context.Context, schoolID 
 		}
 	}
 	return existing, nil
+}
+
+func (m *mockMemberRepository) ListPayrollProfiles(_ context.Context, schoolID string, ids []string) ([]domain.PayrollProfile, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	profiles := []domain.PayrollProfile{}
+	for _, s := range m.staff {
+		wanted := slices.Contains(ids, s.ID) || (len(ids) == 0 && s.Status == domain.StaffStatusActive)
+		if s.SchoolID != schoolID || !wanted {
+			continue
+		}
+		profiles = append(profiles, domain.PayrollProfile{
+			ID: s.ID, FirstName: s.FirstName, LastName: s.LastName, EmployeeCode: s.EmployeeCode,
+			Department: s.Department, Designation: s.Designation, BankAccountHolderName: s.BankAccountHolderName,
+			BankAccountNumber: s.BankAccountNumber, BankName: s.BankName,
+		})
+	}
+	slices.SortFunc(profiles, func(a, b domain.PayrollProfile) int { return strings.Compare(a.ID, b.ID) })
+	return profiles, nil
+}
+
+func (m *mockMemberRepository) ListApprovedLeaves(_ context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType domain.LeaveType) ([]domain.ApprovedLeave, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	leaves := []domain.ApprovedLeave{}
+	for _, l := range m.leaves {
+		if l.SchoolID != schoolID || !slices.Contains(staffIDs, l.StaffID) || l.Status != domain.LeaveStatusApproved ||
+			l.StartDate.After(to) || l.EndDate.Before(from) || (leaveType != "" && l.LeaveType != leaveType) {
+			continue
+		}
+		leaves = append(leaves, domain.ApprovedLeave{StaffID: l.StaffID, LeaveType: l.LeaveType, StartDate: l.StartDate, EndDate: l.EndDate})
+	}
+	slices.SortFunc(leaves, func(a, b domain.ApprovedLeave) int {
+		return cmp.Or(strings.Compare(a.StaffID, b.StaffID), a.StartDate.Compare(b.StartDate))
+	})
+	return leaves, nil
 }
 
 func (m *mockMemberRepository) GetStaff(ctx context.Context, schoolID string, id string) (*domain.StaffMember, error) {
@@ -763,7 +800,7 @@ func setupMemberServiceApp(t *testing.T, repo *mockMemberRepository) *fiber.App 
 	portalHandler := handler.NewPortalHTTPHandler(svc)
 
 	api := app.Group("/api/v1")
-	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "finance-service", "auth-service", "notification-service")))
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", servicetoken.AllowedCallers["member-service"]...)))
 	portalHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterRoutes(api)
@@ -1303,6 +1340,264 @@ func TestGuardiansByStudents_OnlyNotificationServiceAndTheTokensSchool(t *testin
 			answer, err := io.ReadAll(resp.Body)
 			if err != nil || resp.StatusCode != tt.status || (tt.answer != "" && string(answer) != tt.answer) {
 				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
+			}
+		})
+	}
+}
+
+// Every internal route names the services it serves: a service member-service trusts reaches only
+// the routes that list it. A route registered without a declared caller list fails here, and so does
+// a route whose guard lets in (or keeps out) a service the list does not say.
+func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
+	t.Parallel()
+	app := setupMemberServiceApp(t, newMockMemberRepository())
+
+	recordCallers := []string{"auth-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
+	routeCallers := map[string][]string{
+		"GET /api/v1/internal/students":                      append(slices.Clone(recordCallers), "billing-service"),
+		"GET /api/v1/internal/students/authorized":           recordCallers,
+		"GET /api/v1/internal/students/:id":                  recordCallers,
+		"POST /api/v1/internal/guardians/verify-claim":       recordCallers,
+		"POST /api/v1/internal/guardians/link-user":          recordCallers,
+		"POST /api/v1/internal/guardians/by-students":        {"notification-service"},
+		"GET /api/v1/internal/staff/by-user/:userId":         recordCallers,
+		"GET /api/v1/internal/staff/payroll-by-user/:userId": {"payroll-service"},
+		"POST /api/v1/internal/staff/exists":                 recordCallers,
+		"POST /api/v1/internal/staff/payroll-profiles":       {"payroll-service"},
+		"POST /api/v1/internal/staff/approved-leaves":        {"payroll-service"},
+	}
+
+	registered := map[string]bool{}
+	for _, route := range app.GetRoutes(true) {
+		if route.Method == fiber.MethodHead || !strings.HasPrefix(route.Path, "/api/v1/internal/") {
+			continue
+		}
+		key := route.Method + " " + route.Path
+		registered[key] = true
+		callers, declared := routeCallers[key]
+		if !declared {
+			t.Errorf("%s has no declared callers", key)
+			continue
+		}
+		for _, caller := range servicetoken.AllowedCallers["member-service"] {
+			t.Run(key+" as "+caller, func(t *testing.T) {
+				status, answer := callInternal(t, app, route.Method, route.Path, caller)
+				refused := status == fiber.StatusForbidden && strings.Contains(answer, "This service may not use this route")
+				if want := !slices.Contains(callers, caller); refused != want {
+					t.Errorf("answer = %d %s, want refused = %v", status, answer, want)
+				}
+			})
+		}
+	}
+	for key := range routeCallers {
+		if !registered[key] {
+			t.Errorf("%s is declared but not registered", key)
+		}
+	}
+}
+
+// callInternal calls an internal member route as caller for school-own, filling each path parameter
+// with a placeholder and sending an empty JSON object as the body of a POST.
+func callInternal(t *testing.T, app *fiber.App, method string, path string, caller string) (int, string) {
+	t.Helper()
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		if strings.HasPrefix(segment, ":") {
+			segments[i] = "placeholder"
+		}
+	}
+	var body io.Reader
+	if method == fiber.MethodPost {
+		body = strings.NewReader(`{}`)
+	}
+	req := httptest.NewRequest(method, strings.Join(segments, "/"), body)
+	req.Header.Set("Content-Type", "application/json")
+	token, err := servicetokentest.ServiceSigner(caller).Sign("member-service", "school-own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(servicetoken.Header, token)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(answer)
+}
+
+// postInternal sends body to an internal member route as caller (no token when caller is "") for
+// school-own, with an X-Tenant-ID header naming another school that must be ignored.
+func postInternal(t *testing.T, app *fiber.App, path string, caller string, body string) (int, string) {
+	t.Helper()
+	return sendInternal(t, app, fiber.MethodPost, path, caller, body)
+}
+
+// sendInternal is postInternal for any method.
+func sendInternal(t *testing.T, app *fiber.App, method string, path string, caller string, body string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "school-other")
+	if caller != "" {
+		token, err := servicetokentest.ServiceSigner(caller).Sign("member-service", "school-own")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set(servicetoken.Header, token)
+	}
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(answer)
+}
+
+// payroll-service resolves a user to their staff ID whatever the staff status, so a TERMINATED
+// staff member still reads their own payslips; the shared by-user lookup keeps hiding them from
+// every other caller.
+func TestPayrollStaffByUser_AnyStatusOnlyForPayrollService(t *testing.T) {
+	t.Parallel()
+	repo := newMockMemberRepository()
+	repo.staff["stf-a"] = &domain.StaffMember{ID: "stf-a", SchoolID: "school-own", UserID: "u-a", FirstName: "Sok", Status: domain.StaffStatusActive}
+	repo.staff["stf-gone"] = &domain.StaffMember{ID: "stf-gone", SchoolID: "school-own", UserID: "u-gone", FirstName: "Old", Status: domain.StaffStatusTerminated}
+	repo.staff["stf-other"] = &domain.StaffMember{ID: "stf-other", SchoolID: "school-other", UserID: "u-other", Status: domain.StaffStatusActive}
+	app := setupMemberServiceApp(t, repo)
+
+	tests := []struct {
+		name   string
+		path   string
+		caller string
+		status int
+		answer string
+	}{
+		{"an active staff member", "/api/v1/internal/staff/payroll-by-user/u-a", "payroll-service", 200, `{"success":true,"data":{"staff_id":"stf-a"}}`},
+		{"a terminated staff member", "/api/v1/internal/staff/payroll-by-user/u-gone", "payroll-service", 200, `{"success":true,"data":{"staff_id":"stf-gone"}}`},
+		{"a user of another school is nobody", "/api/v1/internal/staff/payroll-by-user/u-other", "payroll-service", 200, `{"success":true,"data":{"staff_id":""}}`},
+		{"an unknown user is nobody", "/api/v1/internal/staff/payroll-by-user/u-none", "payroll-service", 200, `{"success":true,"data":{"staff_id":""}}`},
+		{"another trusted service is refused", "/api/v1/internal/staff/payroll-by-user/u-gone", "academic-service", 403, ""},
+		{"no service token is refused", "/api/v1/internal/staff/payroll-by-user/u-gone", "", 401, ""},
+		{"the shared lookup still hides a terminated staff member", "/api/v1/internal/staff/by-user/u-gone", "academic-service", 200, `{"success":true,"data":{"staff_id":"","role":"","name":""}}`},
+		{"payroll-service may not use the shared lookup", "/api/v1/internal/staff/by-user/u-a", "payroll-service", 403, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			status, answer := sendInternal(t, app, fiber.MethodGet, tt.path, tt.caller, "")
+			if status != tt.status || (tt.answer != "" && answer != tt.answer) {
+				t.Errorf("answer = %d %s, want %d %s", status, answer, tt.status, tt.answer)
+			}
+		})
+	}
+}
+
+// Payroll profiles hold bank details: they go only to payroll-service, only for the token's school,
+// and only with the payroll fields (no contact data, login or status).
+func TestPayrollProfiles_OnlyPayrollServiceTheTokensSchoolAndThePayrollFields(t *testing.T) {
+	t.Parallel()
+	repo := newMockMemberRepository()
+	repo.staff["stf-a"] = &domain.StaffMember{ID: "stf-a", SchoolID: "school-own", UserID: "u-a", EmployeeCode: "E1", FirstName: "Sok", LastName: "Dara",
+		Email: "sok@example.test", Phone: "012", Department: "Science", Designation: "Teacher", Status: domain.StaffStatusActive,
+		BankAccountHolderName: "Sok Dara", BankAccountNumber: "000111", BankName: "ABA"}
+	repo.staff["stf-gone"] = &domain.StaffMember{ID: "stf-gone", SchoolID: "school-own", EmployeeCode: "E2", FirstName: "Old", Status: domain.StaffStatusTerminated}
+	repo.staff["stf-other"] = &domain.StaffMember{ID: "stf-other", SchoolID: "school-other", EmployeeCode: "X1", FirstName: "Other", Status: domain.StaffStatusActive, BankAccountNumber: "999"}
+	app := setupMemberServiceApp(t, repo)
+
+	tooMany, err := json.Marshal(map[string][]string{"staff_ids": make([]string, 501)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profileA := `{"id":"stf-a","first_name":"Sok","last_name":"Dara","employee_code":"E1","department":"Science","designation":"Teacher",` +
+		`"bank_account_holder_name":"Sok Dara","bank_account_number":"000111","bank_name":"ABA"}`
+	profileGone := `{"id":"stf-gone","first_name":"Old","last_name":"","employee_code":"E2","department":"","designation":"",` +
+		`"bank_account_holder_name":"","bank_account_number":"","bank_name":""}`
+	tests := []struct {
+		name   string
+		caller string
+		body   string
+		status int
+		answer string
+	}{
+		{"named ids of the token's school only, any status", "payroll-service", `{"staff_ids":["stf-a","stf-other","stf-gone","missing"]}`, 200,
+			`{"success":true,"data":{"staff":[` + profileA + `,` + profileGone + `]}}`},
+		{"no ids is every active staff member of the token's school", "payroll-service", `{}`, 200, `{"success":true,"data":{"staff":[` + profileA + `]}}`},
+		{"no body is every active staff member too", "payroll-service", ``, 200, `{"success":true,"data":{"staff":[` + profileA + `]}}`},
+		{"only another school's ids is nobody", "payroll-service", `{"staff_ids":["stf-other"]}`, 200, `{"success":true,"data":{"staff":[]}}`},
+		{"only unusable ids is nobody, not everybody", "payroll-service", `{"staff_ids":[""]}`, 200, `{"success":true,"data":{"staff":[]}}`},
+		{"over 500 ids", "payroll-service", string(tooMany), 400, `{"success":false,"error":"at most 500 staff ids are allowed"}`},
+		{"another trusted service is refused", "finance-service", `{}`, 403, ""},
+		{"no service token is refused", "", `{}`, 401, ""},
+		{"a service member-service does not trust is refused", "intruder-service", `{}`, 401, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			status, answer := postInternal(t, app, "/api/v1/internal/staff/payroll-profiles", tt.caller, tt.body)
+			if status != tt.status || (tt.answer != "" && answer != tt.answer) {
+				t.Errorf("answer = %d %s, want %d %s", status, answer, tt.status, tt.answer)
+			}
+			if tt.status != 200 && strings.Contains(answer, "000111") {
+				t.Errorf("a refused call got bank details: %s", answer)
+			}
+		})
+	}
+}
+
+// Approved leaves go only to payroll-service, only for the token's school, and only APPROVED leaves
+// that overlap the asked range.
+func TestApprovedLeaves_OnlyPayrollServiceTheTokensSchoolAndTheRange(t *testing.T) {
+	t.Parallel()
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
+	repo := newMockMemberRepository()
+	for _, l := range []*domain.StaffLeave{
+		{ID: "l-unpaid", SchoolID: "school-own", StaffID: "stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(3), EndDate: day(4), Status: domain.LeaveStatusApproved},
+		{ID: "l-sick-edge", SchoolID: "school-own", StaffID: "stf-a", LeaveType: domain.LeaveTypeSick, StartDate: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC), EndDate: day(1), Status: domain.LeaveStatusApproved},
+		{ID: "l-pending", SchoolID: "school-own", StaffID: "stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(10), EndDate: day(10), Status: domain.LeaveStatusPending},
+		{ID: "l-before", SchoolID: "school-own", StaffID: "stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), Status: domain.LeaveStatusApproved},
+		{ID: "l-other", SchoolID: "school-other", StaffID: "stf-other", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(5), EndDate: day(6), Status: domain.LeaveStatusApproved},
+	} {
+		repo.leaves[l.ID] = l
+	}
+	app := setupMemberServiceApp(t, repo)
+
+	unpaid := `{"staff_id":"stf-a","leave_type":"UNPAID","start_date":"2026-11-03","end_date":"2026-11-04"}`
+	sick := `{"staff_id":"stf-a","leave_type":"SICK","start_date":"2026-10-30","end_date":"2026-11-01"}`
+	rangeError := `{"success":false,"error":"from and to must be YYYY-MM-DD dates with from not after to"}`
+	tests := []struct {
+		name   string
+		caller string
+		body   string
+		status int
+		answer string
+	}{
+		{"approved leaves overlapping the range, token's school only", "payroll-service",
+			`{"staff_ids":["stf-a","stf-other","missing"],"from":"2026-11-01","to":"2026-11-30"}`, 200, `{"success":true,"data":{"leaves":[` + sick + `,` + unpaid + `]}}`},
+		{"one leave type", "payroll-service", `{"staff_ids":["stf-a"],"from":"2026-11-01","to":"2026-11-30","leave_type":"UNPAID"}`, 200,
+			`{"success":true,"data":{"leaves":[` + unpaid + `]}}`},
+		{"another school's staff has no leaves", "payroll-service", `{"staff_ids":["stf-other"],"from":"2026-11-01","to":"2026-11-30"}`, 200,
+			`{"success":true,"data":{"leaves":[]}}`},
+		{"no staff ids", "payroll-service", `{"staff_ids":[],"from":"2026-11-01","to":"2026-11-30"}`, 400,
+			`{"success":false,"error":"between 1 and 500 staff ids are required"}`},
+		{"to before from", "payroll-service", `{"staff_ids":["stf-a"],"from":"2026-11-30","to":"2026-11-01"}`, 400, rangeError},
+		{"a date that is not YYYY-MM-DD", "payroll-service", `{"staff_ids":["stf-a"],"from":"01/11/2026","to":"2026-11-30"}`, 400, rangeError},
+		{"an unknown leave type", "payroll-service", `{"staff_ids":["stf-a"],"from":"2026-11-01","to":"2026-11-30","leave_type":"HOLIDAY"}`, 400, ""},
+		{"another trusted service is refused", "notification-service", `{"staff_ids":["stf-a"],"from":"2026-11-01","to":"2026-11-30"}`, 403, ""},
+		{"no service token is refused", "", `{"staff_ids":["stf-a"],"from":"2026-11-01","to":"2026-11-30"}`, 401, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			status, answer := postInternal(t, app, "/api/v1/internal/staff/approved-leaves", tt.caller, tt.body)
+			if status != tt.status || (tt.answer != "" && answer != tt.answer) {
+				t.Errorf("answer = %d %s, want %d %s", status, answer, tt.status, tt.answer)
 			}
 		})
 	}

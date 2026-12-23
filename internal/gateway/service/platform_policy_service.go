@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	"mime"
 	"net/netip"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,7 +10,6 @@ import (
 
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
-	"github.com/ratanachh/skool-management/pkg/storage"
 	"go.uber.org/zap"
 )
 
@@ -109,26 +106,6 @@ func MayPassMaintenance(state platformclient.MaintenanceState, ip string) bool {
 		}
 	}
 	return false
-}
-
-// CheckUpload applies the platform's upload rules, which can only lower the limits the gateway is
-// configured with. size is ignored when not positive, as when a multipart upload doesn't declare one.
-func (s *PlatformPolicyService) CheckUpload(contentType string, size int64) error {
-	limits := s.current().Uploads
-	if limits.MaxUploadSizeMB > 0 && size > int64(limits.MaxUploadSizeMB)<<20 {
-		return storage.ErrFileTooLarge
-	}
-	if len(limits.AllowedMIMETypes) == 0 {
-		return nil
-	}
-	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		mediaType = strings.ToLower(strings.TrimSpace(contentType))
-	}
-	if !slices.ContainsFunc(limits.AllowedMIMETypes, func(allowed string) bool { return strings.EqualFold(strings.TrimSpace(allowed), mediaType) }) {
-		return storage.ErrFileTypeNotAllowed
-	}
-	return nil
 }
 
 // RefreshFeatureFlags reads a school's flags now, keeping the last known ones if the read fails.

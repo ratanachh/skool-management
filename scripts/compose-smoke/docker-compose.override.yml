@@ -61,3 +61,15 @@ services:
   finance-service:
     container_name: !reset null
     ports: !reset []
+
+  asset-service:
+    container_name: !reset null
+    ports: !reset []
+
+  billing-service:
+    container_name: !reset null
+    ports: !reset []
+
+  payroll-service:
+    container_name: !reset null
+    ports: !reset []

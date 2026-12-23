@@ -105,7 +105,7 @@ func TestConfigValidation(t *testing.T) {
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
 				Zitadel: config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"),
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service", "payroll-service", "billing-service"),
 					// member-service signs its teacher-scope lookups to academic-service (ADR-004).
 					ServiceTokenKey: servicetokentest.ServiceKey("member-service")},
 			},
@@ -588,7 +588,7 @@ func TestLoadConfig_StoragePublicEndpointHasNoDefault(t *testing.T) {
 	}
 }
 
-func TestValidate_GatewayRefusesStorageOnTheSiteDomain(t *testing.T) {
+func TestValidate_AssetServiceRefusesStorageOnTheSiteDomain(t *testing.T) {
 	t.Parallel()
 	const refused = "must not be on the web client's domain"
 	tests := []struct {
@@ -615,13 +615,13 @@ func TestValidate_GatewayRefusesStorageOnTheSiteDomain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg := productionConfig("api-gateway")
+			cfg := productionConfig("asset-service")
 			if tt.appEnv != "" {
 				cfg.AppEnv = tt.appEnv
 			}
 			cfg.Web.BaseURL = tt.site
 			cfg.Storage.PublicEndpoint = tt.endpoint
-			err := cfg.Validate("api-gateway")
+			err := cfg.Validate("asset-service")
 			if tt.want == "" {
 				if err != nil {
 					t.Errorf("Validate = %v, want it accepted", err)
@@ -663,6 +663,43 @@ func TestDirectUploadLimit(t *testing.T) {
 	}
 }
 
+// billing-service listens on 8091 (8089 is payroll-service's, 8090 Zitadel's on the host), reads its
+// own database from BILLING_DATABASE_URL, and needs its own signing key (it calls member-service) and
+// tenant-service's public key (tenant-service calls it).
+func TestLoadConfig_BillingService(t *testing.T) {
+	for _, key := range []string{"APP_ENV", "PORT", "BILLING_SERVICE_PORT", "BILLING_DATABASE_URL", "DATABASE_URL", "SERVICE_TOKEN_KEY_BILLING_SERVICE", "SERVICE_TOKEN_PUBLIC_KEYS"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/shared")
+	t.Setenv("BILLING_DATABASE_URL", "postgres://u:p@localhost:5432/skool_billing")
+	t.Setenv("ZITADEL_URL", "http://localhost:8090")
+	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
+	t.Chdir(t.TempDir())
+
+	_, err := config.LoadConfig("billing-service")
+	for _, want := range []string{"SERVICE_TOKEN_KEY_BILLING_SERVICE", "needs a key for tenant-service, which calls billing-service"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("without keys: err = %v, want it to name %q", err, want)
+		}
+	}
+
+	t.Setenv("SERVICE_TOKEN_KEY_BILLING_SERVICE", servicetokentest.ServiceKey("billing-service"))
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("tenant-service"))
+	cfg, err := config.LoadConfig("billing-service")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Port != 8091 || cfg.Database.URL != "postgres://u:p@localhost:5432/skool_billing" {
+		t.Errorf("port = %d, database = %q; want 8091 and skool_billing", cfg.Port, cfg.Database.URL)
+	}
+	if got := cfg.Services.BillingService.TargetURL("billing-service", 8091); got != "http://127.0.0.1:8091" {
+		t.Errorf("billing-service address = %q, want http://127.0.0.1:8091", got)
+	}
+}
+
 func TestLoadConfig_DatabasePool(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -700,7 +737,7 @@ func TestLoadConfig_DatabasePool(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 			t.Setenv("ZITADEL_URL", "http://localhost:8090")
 			t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
+			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service", "asset-service"))
 			t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 			t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 			for key, value := range tt.env {
@@ -833,18 +870,18 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		}, want: "SETTINGS_ENCRYPTION_KEY"},
 		{name: "the Zitadel SMTP override", service: "auth-service", change: func(c *config.Config) { c.Zitadel.SMTPHostOverride = "mailpit:1025" }, want: "ZITADEL_SMTP_HOST_OVERRIDE"},
 		{name: "dev service-token public key", service: "member-service", change: func(c *config.Config) {
-			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "academic-service", "notification-service") +
+			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "academic-service", "notification-service", "payroll-service", "billing-service") +
 				",finance-service=" + config.DevServiceTokenPublicKeys["finance-service"]
 		}, want: "SERVICE_TOKEN"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},
-		{name: "default storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
-		{name: "default storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
-		{name: "no storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "" }, want: "MINIO_ACCESS_KEY"},
-		{name: "blank storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = " " }, want: "MINIO_ACCESS_KEY"},
-		{name: "placeholder storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "change-me-gateway" }, want: "MINIO_ACCESS_KEY"},
-		{name: "no storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "" }, want: "MINIO_SECRET_KEY"},
-		{name: "blank storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = " " }, want: "MINIO_SECRET_KEY"},
-		{name: "placeholder storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "change-me-gateway" }, want: "MINIO_SECRET_KEY"},
+		{name: "default storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
+		{name: "default storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
+		{name: "no storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "" }, want: "MINIO_ACCESS_KEY"},
+		{name: "blank storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = " " }, want: "MINIO_ACCESS_KEY"},
+		{name: "placeholder storage key", service: "asset-service", change: func(c *config.Config) { c.Storage.AccessKey = "change-me-gateway" }, want: "MINIO_ACCESS_KEY"},
+		{name: "no storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "" }, want: "MINIO_SECRET_KEY"},
+		{name: "blank storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = " " }, want: "MINIO_SECRET_KEY"},
+		{name: "placeholder storage secret", service: "asset-service", change: func(c *config.Config) { c.Storage.SecretKey = "change-me-gateway" }, want: "MINIO_SECRET_KEY"},
 		{name: "no trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "" }, want: "TRUSTED_PROXIES"},
 		{name: "default trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "127.0.0.1,::1" }, want: "TRUSTED_PROXIES"},
 		{name: "gateway on localhost", service: "api-gateway", change: func(c *config.Config) { c.Web.BaseURL = "http://localhost:3000" }, want: "WEB_BASE_URL"},
@@ -961,9 +998,9 @@ func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
 		}
 	}
 	if example["MINIO_ACCESS_KEY"] == example["MINIO_ROOT_USER"] {
-		t.Error("the gateway's example key is the root user: the init refuses it")
+		t.Error("asset-service's example key is the root user: the init refuses it")
 	}
-	// The root pair is checked too: the gateway falls back to it.
+	// The root pair is checked too.
 	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"} {
 		value := example[name]
 		if len(value) < 8 {
@@ -973,9 +1010,9 @@ func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
 			func(c *config.Config) { c.Storage.AccessKey = value },
 			func(c *config.Config) { c.Storage.SecretKey = value },
 		} {
-			cfg := productionConfig("api-gateway")
+			cfg := productionConfig("asset-service")
 			set(cfg)
-			if err := cfg.Validate("api-gateway"); err == nil || !strings.Contains(err.Error(), "MINIO_ACCESS_KEY") {
+			if err := cfg.Validate("asset-service"); err == nil || !strings.Contains(err.Error(), "MINIO_ACCESS_KEY") {
 				t.Errorf("production accepts the placeholder of %s: %v", name, err)
 			}
 		}
@@ -996,6 +1033,8 @@ var endpointTargets = []struct {
 	{"ASSESSMENT", 8085, func(s config.ServicesConfig) config.ServiceEndpoint { return s.AssessmentService }},
 	{"NOTIFICATION", 8086, func(s config.ServicesConfig) config.ServiceEndpoint { return s.NotificationService }},
 	{"FINANCE", 8087, func(s config.ServicesConfig) config.ServiceEndpoint { return s.FinanceService }},
+	{"ASSET", 8088, func(s config.ServicesConfig) config.ServiceEndpoint { return s.AssetService }},
+	{"PAYROLL", 8089, func(s config.ServicesConfig) config.ServiceEndpoint { return s.PayrollService }},
 }
 
 // loadServices loads the config with only env set among the endpoint variables.
@@ -1017,7 +1056,7 @@ func loadServices(t *testing.T, env map[string]string) config.ServicesConfig {
 	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 	t.Setenv("ZITADEL_URL", "http://localhost:8090")
 	t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service", "asset-service"))
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 	t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 	for key, value := range env {
@@ -1171,5 +1210,30 @@ func TestWebPushProductionRejectsExampleInvalidSubject(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "WEBPUSH_SUBJECT") {
 		t.Errorf("expected error to mention WEBPUSH_SUBJECT, got: %v", err)
+	}
+}
+
+// payroll-service listens on its own port (8089; 8090 is zitadel-api's) and uses its own database
+// when PAYROLL_DATABASE_URL names one, like every service with a database.
+func TestLoadConfig_PayrollServiceGetsItsPortAndDatabase(t *testing.T) {
+	for _, key := range []string{"APP_ENV", "PORT", "PAYROLL_SERVICE_PORT", "PAYROLL_DATABASE_URL"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/shared")
+	t.Setenv("PAYROLL_DATABASE_URL", "postgres://u:p@localhost:5432/skool_payroll")
+	t.Setenv("ZITADEL_URL", "http://localhost:8090")
+	t.Setenv("SERVICE_TOKEN_KEY_PAYROLL_SERVICE", servicetokentest.ServiceKey("payroll-service"))
+	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
+	t.Chdir(t.TempDir())
+
+	cfg, err := config.LoadConfig("payroll-service")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Port != 8089 || cfg.Database.URL != "postgres://u:p@localhost:5432/skool_payroll" {
+		t.Errorf("port %d, database %q; want 8089 and skool_payroll", cfg.Port, cfg.Database.URL)
 	}
 }

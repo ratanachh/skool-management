@@ -66,7 +66,7 @@ func (r *PostgresBillingRepository) GetSubscription(ctx context.Context, id stri
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
-		LEFT JOIN tenants t ON s.tenant_id = t.id
+		LEFT JOIN schools t ON s.tenant_id = t.tenant_id
 		WHERE s.id = $1
 	`
 	sub, err := r.scanSubscription(r.db.QueryRow(ctx, query, id))
@@ -84,7 +84,7 @@ func (r *PostgresBillingRepository) GetActiveSubscriptionByTenant(ctx context.Co
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
-		LEFT JOIN tenants t ON s.tenant_id = t.id
+		LEFT JOIN schools t ON s.tenant_id = t.tenant_id
 		WHERE s.tenant_id = $1 AND s.status <> 'CANCELLED'
 		ORDER BY s.created_at DESC
 		LIMIT 1
@@ -104,7 +104,7 @@ func (r *PostgresBillingRepository) ListSubscriptions(ctx context.Context, tenan
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
-		LEFT JOIN tenants t ON s.tenant_id = t.id
+		LEFT JOIN schools t ON s.tenant_id = t.tenant_id
 		WHERE (s.tenant_id = $1 OR $1 = '')
 		  AND (s.status = $2 OR $2 = '')
 		ORDER BY s.created_at DESC
@@ -135,7 +135,7 @@ func (r *PostgresBillingRepository) ListSubscriptionsDueForRenewal(ctx context.C
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
-		LEFT JOIN tenants t ON s.tenant_id = t.id
+		LEFT JOIN schools t ON s.tenant_id = t.tenant_id
 		WHERE s.status IN ('TRIALING', 'ACTIVE') AND s.current_period_end <= $1
 	`
 	rows, err := r.db.Query(ctx, query, asOf)
@@ -160,7 +160,7 @@ func (r *PostgresBillingRepository) ListPastDueSubscriptions(ctx context.Context
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
-		LEFT JOIN tenants t ON s.tenant_id = t.id
+		LEFT JOIN schools t ON s.tenant_id = t.tenant_id
 		WHERE s.status = 'PAST_DUE'
 	`
 	rows, err := r.db.Query(ctx, query)

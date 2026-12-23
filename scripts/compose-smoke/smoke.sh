@@ -50,7 +50,7 @@ if echo "$RENDERED_CONFIG" | grep -qE 'container_name:\s*skool_'; then
   exit 1
 fi
 
-BASE_PORTS='^(5432|4222|8222|9000|9001|8090|5001|8025|1025|8000|8081|8082|8083|8084|8085|8086|8087)$'
+BASE_PORTS='^(5432|4222|8222|9000|9001|8090|5001|8025|1025|8000|8081|8082|8083|8084|8085|8086|8087|8088|8089|8091)$'
 PUBLISHED_PORTS="$(echo "$RENDERED_CONFIG" | awk -F'"' '/published:/{print $2}')"
 for p in $PUBLISHED_PORTS; do
   if [[ "$p" =~ $BASE_PORTS ]]; then
@@ -192,7 +192,7 @@ expect_hit() {
 }
 
 AUTH_IP="$(service_ip auth-service)"
-TENANT_IP="$(service_ip tenant-service)"
+BILLING_IP="$(service_ip billing-service)"
 NOTIF_IP="$(service_ip notification-service)"
 STATUS_PATH='/tenant/status'
 STUDENTS_PATH='/internal/students'
@@ -211,8 +211,8 @@ if [[ -z "$TOKEN" ]]; then
 fi
 expect_hit "Call 1 (auth -> tenant)" tenant-service "$AUTH_IP" "$STATUS_PATH" "$B"
 
-# 2. tenant -> member: billing usage (super admin only) counts students through member-service.
-echo "[$PROJECT] Call 2 (tenant -> member): GET /api/v1/billing/tenants/tenant-greenwood-uuid-001/usage"
+# 2. billing -> member: billing usage (super admin only) counts students through member-service.
+echo "[$PROJECT] Call 2 (billing -> member): GET /api/v1/billing/tenants/tenant-greenwood-uuid-001/usage"
 SA_LOGIN="$(python3 -c '
 import json, sys
 users = json.load(open(sys.argv[1]))
@@ -226,14 +226,14 @@ if [[ -z "$SA_TOKEN" ]]; then
   echo "FAIL: super admin login did not return an access token" >&2
   exit 1
 fi
-B="$(hits member-service "$TENANT_IP" "$STUDENTS_PATH")"
+B="$(hits member-service "$BILLING_IP" "$STUDENTS_PATH")"
 USAGE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${SA_TOKEN}" \
   "${GATEWAY_URL}/api/v1/billing/tenants/tenant-greenwood-uuid-001/usage")"
 if [[ "$USAGE_CODE" != "200" ]]; then
   echo "FAIL: usage returned HTTP $USAGE_CODE" >&2
   exit 1
 fi
-expect_hit "Call 2 (tenant -> member)" member-service "$TENANT_IP" "$STUDENTS_PATH" "$B"
+expect_hit "Call 2 (billing -> member)" member-service "$BILLING_IP" "$STUDENTS_PATH" "$B"
 
 # 3. notification -> tenant: an admission publishes skool.member.student.enrolled; notification-service
 # asks tenant-service whether the school is in service before announcing it.

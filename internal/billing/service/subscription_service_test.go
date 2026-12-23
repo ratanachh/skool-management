@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -523,6 +524,11 @@ func (m *mockTenantRepository) FindByIDForUpdate(ctx context.Context, id string)
 
 func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
 	return nil
+}
+
+// MarkBillingStatusAt: these tests send no billing events, so every event is the newest.
+func (m *mockTenantRepository) MarkBillingStatusAt(ctx context.Context, id string, at time.Time) (bool, error) {
+	return true, nil
 }
 
 func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status tenantDomain.TenantStatus) error {
@@ -1213,4 +1219,42 @@ func forceGracePeriodElapsed(t *testing.T, repo *mockBillingRepository, subscrip
 	}
 	past := time.Now().Add(-time.Hour)
 	sub.GracePeriodEndsAt = &past
+}
+
+// In billing-service no school status sync runs in process (nil SchoolStatusSync): starting,
+// suspending and reactivating a subscription still succeed, and each publishes the subscription
+// event tenant-service sets the school's status from (ADR-007).
+func TestSubscriptionService_WithoutSchoolStatusSyncTheEventsCarryTheStatus(t *testing.T) {
+	repo := newMockBillingRepository()
+	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100})
+	outbox := &mockOutboxAppender{}
+	memberClient := memberclienttest.NewClient(newFakeMemberService(t, 10).URL)
+	svc := billingService.NewSubscriptionService(repo, nil, memberClient, &mockBillingTxRunner{repo: repo}, outbox)
+	ctx := context.Background()
+
+	sub, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: "school-not-in-this-service", PlanID: plan.ID})
+	if err != nil {
+		t.Fatalf("CreateSubscription() failed: %v", err)
+	}
+	if _, err := svc.MarkRenewalPaymentFailed(ctx, sub.ID); err != nil {
+		t.Fatalf("MarkRenewalPaymentFailed() failed: %v", err)
+	}
+	forceGracePeriodElapsed(t, repo, sub.ID)
+	if result, err := svc.ProcessDunning(ctx); err != nil || result.Suspended != 1 {
+		t.Fatalf("ProcessDunning() = %+v, %v; want one suspension", result, err)
+	}
+	if err := svc.ReactivateAfterPayment(ctx, sub.ID); err != nil {
+		t.Fatalf("ReactivateAfterPayment() failed: %v", err)
+	}
+
+	types := outbox.eventTypes()
+	for _, want := range []string{domain.EventSubscriptionCreated, domain.EventSubscriptionSuspended, domain.EventSubscriptionReactivated} {
+		if !slices.Contains(types, want) {
+			t.Errorf("events %v lack %s", types, want)
+		}
+	}
+	reloaded, err := repo.GetSubscription(ctx, sub.ID)
+	if err != nil || reloaded.Status != domain.SubscriptionStatusActive {
+		t.Errorf("subscription = %v (%v), want ACTIVE again", reloaded, err)
+	}
 }

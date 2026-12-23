@@ -50,6 +50,8 @@ func newTenantServiceForTest(repo domain.TenantRepository) *service.TenantServic
 type mockTenantRepository struct {
 	mu      sync.RWMutex
 	tenants map[string]*domain.SchoolTenant
+	// billingAt is each school's billing_status_at.
+	billingAt map[string]time.Time
 }
 
 func newMockTenantRepository() *mockTenantRepository {
@@ -116,6 +118,22 @@ func (m *mockTenantRepository) List(ctx context.Context, status domain.TenantSta
 
 func (m *mockTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
 	return m.Save(ctx, tenant)
+}
+
+func (m *mockTenantRepository) MarkBillingStatusAt(ctx context.Context, id string, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.tenants[id]; !exists {
+		return false, domain.ErrTenantNotFound
+	}
+	if last, ok := m.billingAt[id]; ok && !last.Before(at) {
+		return false, nil
+	}
+	if m.billingAt == nil {
+		m.billingAt = map[string]time.Time{}
+	}
+	m.billingAt[id] = at
+	return true, nil
 }
 
 func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {
@@ -281,6 +299,45 @@ func TestTenantStatusTransitions(t *testing.T) {
 			}
 			if !tt.wantErr && updated.Status != tt.nextStatus {
 				t.Errorf("Expected status %s, got %s", tt.nextStatus, updated.Status)
+			}
+		})
+	}
+}
+
+// Billing's subscription changes move the school's status: suspended when dunning gives up,
+// active again when it is paid, and an unknown school is an error.
+func TestSchoolStatusFollowsSubscription(t *testing.T) {
+	repo := newMockTenantRepository()
+	svc := newTenantServiceForTest(repo)
+	ctx := context.Background()
+	tenantID := "tenant-greenwood-uuid-001"
+
+	tests := []struct {
+		name    string
+		change  func(ctx context.Context, tenantID string) error
+		school  string
+		want    domain.TenantStatus
+		wantErr bool
+	}{
+		{name: "dunning suspends the school", change: svc.SuspendSchool, school: tenantID, want: domain.StatusSuspended},
+		{name: "a payment activates it again", change: svc.ActivateSchool, school: tenantID, want: domain.StatusActive},
+		{name: "an unknown school is an error", change: svc.ActivateSchool, school: "no-such-school", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.change(ctx, tt.school)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			got, err := svc.GetTenantByID(ctx, tt.school)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != tt.want {
+				t.Errorf("status = %s, want %s", got.Status, tt.want)
 			}
 		})
 	}

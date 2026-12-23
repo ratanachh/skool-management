@@ -1,0 +1,188 @@
+### GET /api/v1/plans as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":null}
+
+### GET /api/v1/plans as ""
+401 application/json
+{"success":false,"error":"Authentication required"}
+
+### GET /api/v1/plans as "SCHOOL_ADMIN"
+403 application/json
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+
+### POST /api/v1/plans as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id1>","name":"Golden Plan","tier":"GROWTH","description":"Golden","pricing_model":"FLAT_FEE","flat_price":100,"billing_cycle":"MONTHLY","features":["A","B"],"max_students":200,"max_teachers":20,"max_storage_mb":1024,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/plans as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id2>","name":"Upgrade Plan","tier":"CUSTOM","pricing_model":"PER_STUDENT","price_per_student":2.5,"billing_cycle":"MONTHLY","features":[],"max_students":0,"max_teachers":0,"max_storage_mb":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/plans as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"plan name and academic pricing fields are required"}
+
+### POST /api/v1/plans as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"Invalid request payload"}
+
+### GET /api/v1/plans/{plan} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id1>","name":"Golden Plan","tier":"GROWTH","description":"Golden","pricing_model":"FLAT_FEE","flat_price":100,"billing_cycle":"MONTHLY","features":["A","B"],"max_students":200,"max_teachers":20,"max_storage_mb":1024,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/plans/missing-plan as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"subscription plan not found"}
+
+### PUT /api/v1/plans/{plan} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id1>","name":"Golden Plan 2","tier":"CUSTOM","pricing_model":"FLAT_FEE","flat_price":120,"billing_cycle":"MONTHLY","features":[],"max_students":250,"max_teachers":0,"max_storage_mb":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/plans as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":[{"id":"<id1>","name":"Golden Plan 2","tier":"CUSTOM","pricing_model":"FLAT_FEE","flat_price":120,"billing_cycle":"MONTHLY","features":[],"max_students":250,"max_teachers":0,"max_storage_mb":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"},{"id":"<id2>","name":"Upgrade Plan","tier":"CUSTOM","pricing_model":"PER_STUDENT","price_per_student":2.5,"billing_cycle":"MONTHLY","features":[],"max_students":0,"max_teachers":0,"max_storage_mb":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}]}
+
+### POST /api/v1/coupons as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id3>","code":"GOLD10","description":"Ten off","type":"PERCENTAGE","value":10,"max_redemptions":5,"redemption_count":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/coupons as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":[{"id":"<id3>","code":"GOLD10","description":"Ten off","type":"PERCENTAGE","value":10,"max_redemptions":5,"redemption_count":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}]}
+
+### GET /api/v1/coupons/GOLD10 as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id3>","code":"GOLD10","description":"Ten off","type":"PERCENTAGE","value":10,"max_redemptions":5,"redemption_count":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/coupons/NOPE as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"coupon not found"}
+
+### PUT /api/v1/coupons/{coupon} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id3>","code":"GOLD10","description":"Ten off, again","type":"PERCENTAGE","value":10,"max_redemptions":6,"redemption_count":0,"is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/subscriptions as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id4>","tenant_id":"tenant-greenwood-uuid-001","plan_id":"<id1>","plan_name":"Golden Plan 2","coupon_id":"<id3>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/subscriptions as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"tenant already has an active or trialing subscription"}
+
+### POST /api/v1/subscriptions as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id5>","tenant_id":"tenant-riverside-uuid-002","plan_id":"<id2>","plan_name":"Upgrade Plan","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"TRIALING","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/subscriptions as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":[{"id":"<id4>","tenant_id":"tenant-greenwood-uuid-001","plan_id":"<id1>","coupon_id":"<id3>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"},{"id":"<id5>","tenant_id":"tenant-riverside-uuid-002","plan_id":"<id2>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"TRIALING","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}]}
+
+### GET /api/v1/subscriptions/{sub} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id4>","tenant_id":"tenant-greenwood-uuid-001","plan_id":"<id1>","plan_name":"Golden Plan 2","coupon_id":"<id3>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/subscriptions/missing-sub as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"tenant subscription not found"}
+
+### GET /api/v1/subscriptions as "SCHOOL_ADMIN"
+403 application/json
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+
+### GET /api/v1/billing/invoices as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":[{"id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","subscription_id":"<id4>","period_label":"<month>","issue_date":"<time>","due_date":"<time>","line_items":[{"description":"Golden Plan 2 subscription (MONTHLY)","amount":120,"discount_amount":12,"net_amount":108}],"sub_total":120,"discount_total":12,"total_amount":108,"amount_paid":0,"amount_due":108,"status":"PENDING","created_at":"<time>","updated_at":"<time>"}]}
+
+### GET /api/v1/billing/invoices/{inv} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","subscription_id":"<id4>","period_label":"<month>","issue_date":"<time>","due_date":"<time>","line_items":[{"description":"Golden Plan 2 subscription (MONTHLY)","amount":120,"discount_amount":12,"net_amount":108}],"sub_total":120,"discount_total":12,"total_amount":108,"amount_paid":0,"amount_due":108,"status":"PENDING","created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/billing/invoices/missing-inv as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"platform invoice not found"}
+
+### POST /api/v1/billing/invoices/{inv}/payments/offline as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id7>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":10,"mode":"BANK_TRANSFER","transaction_ref":"TX-1","status":"CONFIRMED","recorded_by_user_id":"kc-user-super_admin","notes":"part","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/billing/invoices/{inv}/payments/offline as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"payment amount exceeds the invoice's outstanding amount due"}
+
+### POST /api/v1/billing/invoices/{inv}/payments/online as "SUPER_ADMIN"
+201 application/json
+{"success":true,"data":{"id":"<id8>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":5,"mode":"ABA_PAYWAY","gateway_reference":"ABA-1","status":"RECORDED","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### PATCH /api/v1/billing/payments/{online}/confirm as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id8>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":5,"mode":"ABA_PAYWAY","gateway_reference":"ABA-1","status":"CONFIRMED","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/billing/invoices/{inv}/payments as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":[{"id":"<id7>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":10,"mode":"BANK_TRANSFER","transaction_ref":"TX-1","status":"CONFIRMED","recorded_by_user_id":"kc-user-super_admin","notes":"part","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"},{"id":"<id8>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":5,"mode":"ABA_PAYWAY","gateway_reference":"ABA-1","status":"CONFIRMED","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"}]}
+
+### GET /api/v1/billing/payments/{pay} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id7>","invoice_id":"<id6>","tenant_id":"tenant-greenwood-uuid-001","amount":10,"mode":"BANK_TRANSFER","transaction_ref":"TX-1","status":"CONFIRMED","recorded_by_user_id":"kc-user-super_admin","notes":"part","paid_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### GET /api/v1/billing/payments/missing-pay as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"payment not found"}
+
+### POST /api/v1/billing/invoices/refresh-overdue as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"refreshed_count":0}}
+
+### GET /api/v1/billing/tenants/tenant-greenwood-uuid-001/usage as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"tenant_id":"tenant-greenwood-uuid-001","active_student_count":10,"storage_mb":0,"computed_at":"<time>"}}
+
+### POST /api/v1/billing/process-renewals as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"renewed":0,"cancelled":0}}
+
+### POST /api/v1/billing/process-dunning as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"suspended":0}}
+
+### POST /api/v1/subscriptions/{sub}/change-plan as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"subscription":{"id":"<id4>","tenant_id":"tenant-greenwood-uuid-001","plan_id":"<id2>","plan_name":"Upgrade Plan","coupon_id":"<id3>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"ACTIVE","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":95,"created_at":"<time>","updated_at":"<time>"},"proration":{"remaining_days":30,"credit_for_old_plan":120,"charge_for_new_plan":25,"net_amount":-95}}}
+
+### POST /api/v1/subscriptions/{sub}/change-plan as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"subscription plan not found"}
+
+### POST /api/v1/billing/invoices/{inv}/cancel as "SUPER_ADMIN"
+400 application/json
+{"success":false,"error":"a fully or partially paid invoice cannot be cancelled; refund payments first"}
+
+### POST /api/v1/subscriptions/{trial}/cancel as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id5>","tenant_id":"tenant-riverside-uuid-002","plan_id":"<id2>","plan_name":"Upgrade Plan","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"TRIALING","cancel_at_period_end":true,"failed_payment_attempts":0,"credit_balance":0,"created_at":"<time>","updated_at":"<time>"}}
+
+### POST /api/v1/subscriptions/{sub}/cancel as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"id":"<id4>","tenant_id":"tenant-greenwood-uuid-001","plan_id":"<id2>","plan_name":"Upgrade Plan","coupon_id":"<id3>","billing_cycle":"MONTHLY","current_period_start":"<time>","current_period_end":"<time>","status":"CANCELLED","cancel_at_period_end":false,"failed_payment_attempts":0,"credit_balance":95,"created_at":"<time>","updated_at":"<time>"}}
+
+### DELETE /api/v1/coupons/{coupon} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"deleted":true}}
+
+### DELETE /api/v1/plans/{plan} as "SUPER_ADMIN"
+200 application/json
+{"success":true,"data":{"deleted":true}}
+
+### DELETE /api/v1/plans/missing-plan as "SUPER_ADMIN"
+404 application/json
+{"success":false,"error":"subscription plan not found"}
+
+### POST /api/v1/billing/process-renewals as "SCHOOL_ADMIN"
+403 application/json
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+
+### GET /api/v1/billing/invoices as "TEACHER"
+403 application/json
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+

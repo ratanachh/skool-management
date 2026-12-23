@@ -1,0 +1,1259 @@
+basePath: /api/v1
+definitions:
+  domain.BillingCycle:
+    enum:
+    - MONTHLY
+    - YEARLY
+    type: string
+    x-enum-varnames:
+    - BillingCycleMonthly
+    - BillingCycleYearly
+  domain.CouponType:
+    enum:
+    - PERCENTAGE
+    - FIXED
+    type: string
+    x-enum-varnames:
+    - CouponTypePercentage
+    - CouponTypeFixed
+  domain.PaymentMode:
+    enum:
+    - BANK_TRANSFER
+    - STRIPE_BILLING
+    - ABA_PAYWAY
+    type: string
+    x-enum-varnames:
+    - PaymentModeBankTransfer
+    - PaymentModeStripeBilling
+    - PaymentModeABAPayway
+  domain.PaymentStatus:
+    enum:
+    - RECORDED
+    - CONFIRMED
+    - FAILED
+    - REFUNDED
+    type: string
+    x-enum-varnames:
+    - PaymentStatusRecorded
+    - PaymentStatusConfirmed
+    - PaymentStatusFailed
+    - PaymentStatusRefunded
+  domain.PlanLimits:
+    properties:
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+    type: object
+  domain.PlanTier:
+    enum:
+    - STARTER
+    - GROWTH
+    - ENTERPRISE
+    - PUBLIC
+    - CUSTOM
+    type: string
+    x-enum-varnames:
+    - PlanTierStarter
+    - PlanTierGrowth
+    - PlanTierEnterprise
+    - PlanTierPublic
+    - PlanTierCustom
+  domain.PricingModel:
+    enum:
+    - PER_STUDENT
+    - FLAT_FEE
+    - FREE
+    type: string
+    x-enum-comments:
+      PricingModelFlatFee: flat institution fee per billing cycle
+      PricingModelFree: 100% free community or public school tier
+      PricingModelPerStudent: charged per enrolled student per billing cycle
+    x-enum-descriptions:
+    - charged per enrolled student per billing cycle
+    - flat institution fee per billing cycle
+    - 100% free community or public school tier
+    x-enum-varnames:
+    - PricingModelPerStudent
+    - PricingModelFlatFee
+    - PricingModelFree
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.CancelInvoiceDTO:
+    properties:
+      reason:
+        type: string
+    type: object
+  service.CancelSubscriptionDTO:
+    properties:
+      at_period_end:
+        type: boolean
+    type: object
+  service.ChangePlanDTO:
+    properties:
+      new_plan_id:
+        type: string
+    type: object
+  service.ConfirmOnlinePaymentDTO:
+    properties:
+      gateway_reference:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentStatus'
+        description: CONFIRMED or FAILED
+    type: object
+  service.CreateCouponDTO:
+    properties:
+      code:
+        type: string
+      description:
+        type: string
+      expires_at:
+        type: string
+      max_redemptions:
+        type: integer
+      type:
+        $ref: '#/definitions/domain.CouponType'
+      value:
+        type: number
+    type: object
+  service.CreatePlanDTO:
+    properties:
+      billing_cycle:
+        $ref: '#/definitions/domain.BillingCycle'
+      description:
+        type: string
+      features:
+        items:
+          type: string
+        type: array
+      flat_price:
+        type: number
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+      name:
+        type: string
+      price_per_student:
+        type: number
+      pricing_model:
+        $ref: '#/definitions/domain.PricingModel'
+      tier:
+        $ref: '#/definitions/domain.PlanTier'
+    type: object
+  service.CreateSubscriptionDTO:
+    properties:
+      coupon_code:
+        type: string
+      plan_id:
+        type: string
+      tenant_id:
+        type: string
+      trial_days:
+        type: integer
+    type: object
+  service.InitiateOnlinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      gateway_reference:
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: STRIPE_BILLING or ABA_PAYWAY
+    type: object
+  service.RecordOfflinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: BANK_TRANSFER
+      notes:
+        type: string
+      transaction_ref:
+        type: string
+    type: object
+  service.UpdateCouponDTO:
+    properties:
+      description:
+        type: string
+      expires_at:
+        type: string
+      is_active:
+        type: boolean
+      max_redemptions:
+        type: integer
+      value:
+        type: number
+    type: object
+  service.UpdatePlanDTO:
+    properties:
+      billing_cycle:
+        $ref: '#/definitions/domain.BillingCycle'
+      description:
+        type: string
+      features:
+        items:
+          type: string
+        type: array
+      flat_price:
+        type: number
+      is_active:
+        type: boolean
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+      name:
+        type: string
+      price_per_student:
+        type: number
+      pricing_model:
+        $ref: '#/definitions/domain.PricingModel'
+      tier:
+        $ref: '#/definitions/domain.PlanTier'
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: 'Platform billing of schools: subscription plans, coupons, subscriptions,
+    platform invoices and payments, renewals and dunning. Super admin only; reached
+    through the API gateway.'
+  title: Skool Billing Service API
+  version: 1.0.0
+paths:
+  /billing/invoices:
+    get:
+      parameters:
+      - description: Filter by tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List platform invoices
+      tags:
+      - billing
+  /billing/invoices/{id}:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CancelInvoiceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel/void a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/payments:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List payments for a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/payments/offline:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Offline payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RecordOfflinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Record an offline bank-transfer payment
+      tags:
+      - billing
+  /billing/invoices/{id}/payments/online:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Online payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.InitiateOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Initiate an online recurring-billing gateway payment
+      tags:
+      - billing
+  /billing/invoices/refresh-overdue:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Force-refresh overdue status across all platform invoices
+      tags:
+      - billing
+  /billing/payments/{id}:
+    get:
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a platform payment
+      tags:
+      - billing
+  /billing/payments/{id}/confirm:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Confirmation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ConfirmOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm/fail an online gateway payment
+      tags:
+      - billing
+  /billing/process-dunning:
+    post:
+      description: Suspends every PAST_DUE subscription whose grace period has lapsed
+        or retry limit is exhausted, also suspending the underlying tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch-process dunning (retry/suspend overdue subscriptions)
+      tags:
+      - subscriptions
+  /billing/process-renewals:
+    post:
+      description: Generates the next period's invoice for every subscription whose
+        current period has ended, rolling the period window forward
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch-process subscription renewals
+      tags:
+      - subscriptions
+  /billing/tenants/{tenantId}/usage:
+    get:
+      description: Resolves the tenant's active enrolled student count (used for PER_STUDENT
+        plan pricing)
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tenantId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a tenant's current usage-based metering snapshot
+      tags:
+      - subscriptions
+  /coupons:
+    get:
+      parameters:
+      - description: Only return active coupons
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List coupons
+      tags:
+      - coupons
+    post:
+      consumes:
+      - application/json
+      description: Percentage or fixed discount code with optional expiry and redemption
+        limit
+      parameters:
+      - description: Coupon payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateCouponDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a promotional coupon
+      tags:
+      - coupons
+  /coupons/{code}:
+    get:
+      parameters:
+      - description: Coupon Code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Look up a coupon by its code
+      tags:
+      - coupons
+  /coupons/{id}:
+    delete:
+      parameters:
+      - description: Coupon ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a coupon
+      tags:
+      - coupons
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Coupon ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Coupon payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateCouponDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a coupon
+      tags:
+      - coupons
+  /internal/plans/{id}/limits:
+    get:
+      description: |-
+        The student, teacher and storage quotas of a plan a school can join. A missing plan and an
+        inactive one are both 404. Plan data only (public pricing), the same whatever school the token
+        names. Only tenant-service may call it. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PlanLimits'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
+      summary: '[Internal] Limits of a subscription plan'
+      tags:
+      - internal
+  /plans:
+    get:
+      parameters:
+      - description: Only return active plans
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List subscription plans
+      tags:
+      - subscription-plans
+    post:
+      consumes:
+      - application/json
+      description: Creates a purchasable platform subscription tier (Starter/Growth/Enterprise)
+        with pricing model, billing cycle, and feature entitlements
+      parameters:
+      - description: Plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreatePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Define a subscription plan
+      tags:
+      - subscription-plans
+  /plans/{id}:
+    delete:
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a subscription plan
+      tags:
+      - subscription-plans
+    get:
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a subscription plan
+      tags:
+      - subscription-plans
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a subscription plan
+      tags:
+      - subscription-plans
+  /subscriptions:
+    get:
+      parameters:
+      - description: Filter by tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List tenant subscriptions
+      tags:
+      - subscriptions
+    post:
+      consumes:
+      - application/json
+      description: Subscribes a tenant to a plan, optionally with a coupon and/or
+        trial period
+      parameters:
+      - description: Subscription payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateSubscriptionDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Start a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}:
+    get:
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CancelSubscriptionDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}/change-plan:
+    post:
+      consumes:
+      - application/json
+      description: Switches to a new plan immediately with prorated billing for the
+        remainder of the current period
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ChangePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Upgrade or downgrade a subscription's plan
+      tags:
+      - subscriptions
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+  ServiceToken:
+    description: Service-to-service token (pkg/servicetoken) that services send on
+      /internal/* calls. User tokens are not accepted here.
+    in: header
+    name: X-Service-Token
+    type: apiKey
+swagger: "2.0"

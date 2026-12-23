@@ -9,9 +9,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	"github.com/ratanachh/skool-management/internal/billing/infrastructure"
-	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
+	billingMigrations "github.com/ratanachh/skool-management/migrations/billing"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -23,16 +24,23 @@ const (
 // newTestRepository gives a billing repository on a fresh, migrated PostgreSQL database.
 func newTestRepository(t *testing.T) *infrastructure.PostgresBillingRepository {
 	t.Helper()
+	repo, _ := newTestRepositoryAndPool(t)
+	return repo
+}
+
+// newTestRepositoryAndPool also gives the database's pool, for rows the repository doesn't write.
+func newTestRepositoryAndPool(t *testing.T) (*infrastructure.PostgresBillingRepository, *pgxpool.Pool) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
-	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
 	t.Cleanup(cleanup)
 	repo, err := infrastructure.NewPostgresBillingRepository(pool)
 	if err != nil {
 		t.Fatalf("NewPostgresBillingRepository() = %v", err)
 	}
-	return repo
+	return repo, pool
 }
 
 // createPlan stores an active flat-fee plan priced at price.

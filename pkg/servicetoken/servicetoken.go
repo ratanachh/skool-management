@@ -61,13 +61,17 @@ const (
 // only against these callers' public keys (serviceapp.Runtime.ServiceTokenVerifier), and config
 // validation requires exactly those keys. Add a caller here when you add an internal call.
 var AllowedCallers = map[string][]string{
-	// Tenant policies (gateway, auth-service), platform SMTP settings (auth-, notification-service) and
-	// the school's saved time zone for assessment's attendance date window.
-	"tenant-service": {"api-gateway", "auth-service", "notification-service", "assessment-service"},
+	// Plan limits for a new school's quota: tenant-service only (ADR-007).
+	"billing-service": {"tenant-service"},
+	// Tenant policies (gateway, auth-service), platform SMTP settings (auth-, notification-service),
+	// the school's saved time zone for assessment's attendance date window, and the platform upload
+	// settings for asset-service, which tenant-service lets read nothing else.
+	"tenant-service": {"api-gateway", "auth-service", "notification-service", "assessment-service", "asset-service"},
 	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
 	// teacher's staff ID for the teacher-scope check (ADR-004); notification-service resolves who a
-	// message recipient is and which children a parent has.
-	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"},
+	// message recipient is and which children a parent has; payroll-service reads staff payroll
+	// profiles and approved leaves; billing-service counts a school's students for usage (ADR-007).
+	"member-service": {"auth-service", "assessment-service", "finance-service", "academic-service", "notification-service", "payroll-service", "billing-service"},
 	// Subject codes and names for assessment's portal responses (ADR-001); teacher scope for
 	// assessment's, member-service's and notification-service's class checks (ADR-004).
 	"academic-service": {"assessment-service", "member-service", "notification-service"},

@@ -1,0 +1,30 @@
+### POST /tenants (register)
+201 {"success":true,"data":{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"TRIAL","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"","currency":"","timezone":"","default_language":""},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### GET /tenants/:id (trial)
+200 {"success":true,"data":{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"TRIAL","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"US","currency":"USD","timezone":"UTC","default_language":"en"},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### PATCH /tenants/:id/status ACTIVE
+200 {"success":true,"data":{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"ACTIVE","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"US","currency":"USD","timezone":"UTC","default_language":"en"},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### PATCH /tenants/:id/status SUSPENDED
+200 {"success":true,"data":{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"SUSPENDED","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"US","currency":"USD","timezone":"UTC","default_language":"en"},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### PATCH /tenants/:id/status SUSPENDED again
+409 {"success":false,"error":"invalid tenant status transition"}
+
+### GET /tenants?status=SUSPENDED
+200 {"success":true,"data":[{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"SUSPENDED","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"US","currency":"USD","timezone":"UTC","default_language":"en"},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}],"meta":{"page":1,"page_size":20,"total":1,"total_pages":1}}
+
+### GET /tenants/me (suspended)
+200 {"success":true,"data":{"id":"<id>","name":"Golden School","subdomain":"golden","email":"admin@golden.edu","status":"SUSPENDED","plan_id":"plan-growth-monthly","quota":{"max_students":450,"max_teachers":30,"max_storage_mb":2048},"branding":{"logo_url":"","primary_color":"#2563EB","accent_color":"#3B82F6"},"regional":{"country":"US","currency":"USD","timezone":"UTC","default_language":"en"},"policies":{"require_staff_2fa":false,"parent_self_registration":false},"onboarding_step":1,"trial_ends_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### GET /tenants/public/:subdomain
+404 {"success":false,"error":"School subdomain not found"}
+
+### GET /internal/tenant/status
+200 {"success":true,"data":{"id":"<id>","status":"SUSPENDED","in_service":false}}
+
+### GET /internal/tenant/policies
+200 {"success":true,"data":{"require_staff_2fa":false,"parent_self_registration":false}}
+

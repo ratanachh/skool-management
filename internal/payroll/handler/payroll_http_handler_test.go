@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/handler"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
@@ -130,20 +130,6 @@ func (r *selfServiceRepo) ListPayslipsByRun(_ context.Context, schoolID string, 
 	return out, nil
 }
 
-type selfServiceMembers struct {
-	memberDomain.MemberRepository
-	staff []*memberDomain.StaffMember
-}
-
-func (m *selfServiceMembers) GetStaffByUserID(_ context.Context, schoolID string, userID string) (*memberDomain.StaffMember, error) {
-	for _, s := range m.staff {
-		if s.SchoolID == schoolID && s.UserID == userID {
-			return s, nil
-		}
-	}
-	return nil, memberDomain.ErrStaffNotFound
-}
-
 var allRunStatuses = []domain.PayrollRunStatus{
 	domain.PayrollRunStatusDraft, domain.PayrollRunStatusPendingApproval, domain.PayrollRunStatusApproved,
 	domain.PayrollRunStatusPaid, domain.PayrollRunStatusCancelled,
@@ -165,12 +151,12 @@ func newSelfServiceApp(t *testing.T) (*fiber.App, *selfServiceRepo) {
 	}
 	repo.runs["run-b"] = &domain.PayrollRun{ID: "run-b", SchoolID: "school-2", Status: domain.PayrollRunStatusApproved}
 	repo.payslips = append(repo.payslips, &domain.Payslip{ID: "b-slip", SchoolID: "school-2", PayrollRunID: "run-b", StaffID: "st-b"})
-	members := &selfServiceMembers{staff: []*memberDomain.StaffMember{
-		{ID: "st-1", SchoolID: "school-1", UserID: "u-1"},
-		{ID: "st-2", SchoolID: "school-1", UserID: "u-2"},
-		{ID: "st-b", SchoolID: "school-2", UserID: "u-b"},
-		{ID: "st-none", SchoolID: "school-1", UserID: "u-none"},
-	}}
+	members := newFakeStaffDirectory(
+		&staffRecord{ID: "st-1", SchoolID: "school-1", UserID: "u-1"},
+		&staffRecord{ID: "st-2", SchoolID: "school-1", UserID: "u-2"},
+		&staffRecord{ID: "st-b", SchoolID: "school-2", UserID: "u-b"},
+		&staffRecord{ID: "st-none", SchoolID: "school-1", UserID: "u-none"},
+	)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -470,16 +456,12 @@ func (r *runRepo) status(id string) domain.PayrollRunStatus {
 	return r.runs[id].Status
 }
 
-// runMembers returns no active staff, so a generated run has zero payslips.
-type runMembers struct {
-	memberDomain.MemberRepository
-}
-
-func (m *runMembers) ListStaff(_ context.Context, schoolID string, departmentID string, designationID string, employmentType string, status string) ([]*memberDomain.StaffMember, error) {
-	return nil, nil
-}
-
 func setupRunApp(repo *runRepo) *fiber.App {
+	return setupRunAppWithStaff(repo, newFakeStaffDirectory())
+}
+
+// setupRunAppWithStaff serves the payroll routes over repo, reading staff from staff.
+func setupRunAppWithStaff(repo *runRepo, staff service.StaffDirectory) *fiber.App {
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		for header, local := range map[string]string{
@@ -493,7 +475,7 @@ func setupRunApp(repo *runRepo) *fiber.App {
 		}
 		return c.Next()
 	})
-	svc := service.NewPayrollService(repo, &runMembers{}, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+	svc := service.NewPayrollService(repo, staff, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 	handler.NewPayrollHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
 	return app
 }
@@ -999,5 +981,53 @@ func TestDisbursementReport_ShowsDeductionShortfall(t *testing.T) {
 	}
 	if slip.Data.DeductionShortfall() != 250.5 || slip.Data.NetAmount != 0 {
 		t.Errorf("payslip shortfall = %v, net = %v; want 250.5 and 0 (%s)", slip.Data.DeductionShortfall(), slip.Data.NetAmount, body)
+	}
+}
+
+// When member-service cannot answer, the routes that need staff records answer 503 with a retry
+// message, and a payroll run is not generated (ADR-007 T4).
+func TestPayrollRoutes_AnswerServiceUnavailableWhenStaffRecordsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, method, path, role, body string
+	}{
+		{name: "generate a run", method: http.MethodPost, path: "/api/v1/payroll-runs", role: "SCHOOL_ADMIN",
+			body: `{"period_label":"Nov","period_start":"2026-11-01T00:00:00Z","period_end":"2026-11-30T00:00:00Z"}`},
+		{name: "generate a run for named staff", method: http.MethodPost, path: "/api/v1/payroll-runs", role: "SCHOOL_ADMIN",
+			body: `{"period_label":"Nov","period_start":"2026-11-01T00:00:00Z","period_end":"2026-11-30T00:00:00Z","staff_ids":["st-1"]}`},
+		{name: "list my payslips", method: http.MethodGet, path: "/api/v1/staff/payslips", role: "TEACHER"},
+		{name: "read my payslip", method: http.MethodGet, path: "/api/v1/staff/payslips/slip-1", role: "TEACHER"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newRunRepo()
+			staff := newFakeStaffDirectory(&staffRecord{ID: "st-1", SchoolID: "school-1", UserID: "u-1"})
+			staff.failWith = fmt.Errorf("%w (member-service: connection refused)", domain.ErrStaffDirectoryUnavailable)
+			app := setupRunAppWithStaff(repo, staff)
+
+			var body io.Reader
+			if tt.body != "" {
+				body = strings.NewReader(tt.body)
+			}
+			req := httptest.NewRequest(tt.method, tt.path, body)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-User-ID", "u-1")
+			req.Header.Set("X-User-Role", tt.role)
+			req.Header.Set("X-Tenant-ID", "school-1")
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			want := `{"success":false,"error":"staff records are temporarily unavailable, please try again"}`
+			if resp.StatusCode != http.StatusServiceUnavailable || string(raw) != want {
+				t.Errorf("answer = %d %s, want 503 %s", resp.StatusCode, raw, want)
+			}
+			if len(repo.runs) != 0 {
+				t.Errorf("runs = %d, want none written", len(repo.runs))
+			}
+		})
 	}
 }

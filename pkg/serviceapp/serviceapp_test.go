@@ -34,6 +34,7 @@ import (
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/valyala/fasthttp"
 )
 
 //go:embed testdata/broken
@@ -252,6 +253,14 @@ func TestStart_RefusesToRun(t *testing.T) {
 			name:        "NATS is down",
 			change:      func(t *testing.T, _ *serviceapp.Options) { t.Setenv("NATS_URL", "nats://127.0.0.1:1") },
 			errContains: "failed to connect to NATS",
+		},
+		{
+			name: "a stateless service declares streams",
+			change: func(_ *testing.T, opts *serviceapp.Options) {
+				opts.Migrations = embed.FS{}
+				opts.Stateless = true
+			},
+			errContains: "is stateless but declares migrations or streams",
 		},
 		{
 			name:        "required config is missing",
@@ -514,6 +523,87 @@ func TestNewServer_OnlyJSONReachesARoute(t *testing.T) {
 	if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: multipart/form-data; boundary=x\nContent-Length: 5", []byte("wrong")); status != http.StatusUnsupportedMediaType {
 		t.Errorf("a malformed form: %d, want 415", status)
 	}
+}
+
+// startServerWithOptions runs a server built with opts, with the same echoing route as startBareServer.
+func startServerWithOptions(t *testing.T, opts serviceapp.Options, options ...serviceapp.ServerOption) string {
+	t.Helper()
+	app := serviceapp.Unstarted(&config.Config{}, opts).NewServer(fiber.Config{DisableStartupMessage: true}, options...)
+	app.Post("/size", func(c *fiber.Ctx) error { return c.SendString(fmt.Sprint(len(c.Body()), len(c.FormValue("a")))) })
+	app.Post("/upload", func(c *fiber.Ctx) error { return c.SendString(fmt.Sprint(len(c.Body()))) })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	t.Cleanup(func() { _ = app.ShutdownWithTimeout(time.Second) })
+	return ln.Addr().String()
+}
+
+// A service may grant a larger body to the requests it names, and only to them.
+func TestNewServer_RequestLimitsGrantALargerBodyOnlyWhereAsked(t *testing.T) {
+	addr := startServerWithOptions(t, serviceapp.Options{Stateless: true},
+		serviceapp.WithMultipart(func(c *fiber.Ctx) bool { return c.Path() == "/upload" }),
+		serviceapp.WithRequestLimits(func(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+			if string(header.RequestURI()) == "/upload" {
+				return fasthttp.RequestConfig{MaxRequestBodySize: 2 << 20}
+			}
+			return fasthttp.RequestConfig{}
+		}),
+	)
+	tests := []struct {
+		name string
+		path string
+		size int
+		want int
+	}{
+		{name: "named request within its limit", path: "/upload", size: 2 << 20, want: http.StatusOK},
+		{name: "named request over its limit", path: "/upload", size: 2<<20 + 1, want: http.StatusRequestEntityTooLarge},
+		{name: "other request keeps the default limit", path: "/size", size: 1<<20 + 1, want: http.StatusRequestEntityTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			contentType := "application/json"
+			if tt.path == "/upload" {
+				contentType = "multipart/form-data; boundary=x"
+			}
+			head := fmt.Sprintf("POST %s HTTP/1.1\nHost: a\nContent-Type: %s\nContent-Length: %d", tt.path, contentType, tt.size)
+			if status := rawRequest(t, addr, head, make([]byte, tt.size)); status != tt.want {
+				t.Errorf("status = %d, want %d", status, tt.want)
+			}
+		})
+	}
+}
+
+// Only the requests a service names may carry a multipart body; they may carry nothing else.
+func TestNewServer_MultipartReachesOnlyTheNamedRequests(t *testing.T) {
+	addr := startServerWithOptions(t, serviceapp.Options{Stateless: true},
+		serviceapp.WithMultipart(func(c *fiber.Ctx) bool { return c.Path() == "/upload" }))
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		want        int
+	}{
+		{name: "multipart to the named route", path: "/upload", contentType: "multipart/form-data; boundary=x", want: http.StatusOK},
+		{name: "json to the named route", path: "/upload", contentType: "application/json", want: http.StatusUnsupportedMediaType},
+		{name: "multipart elsewhere", path: "/size", contentType: "multipart/form-data; boundary=x", want: http.StatusUnsupportedMediaType},
+		{name: "json elsewhere", path: "/size", contentType: "application/json", want: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			head := fmt.Sprintf("POST %s HTTP/1.1\nHost: a\nContent-Type: %s\nContent-Length: 2", tt.path, tt.contentType)
+			if status := rawRequest(t, addr, head, []byte("{}")); status != tt.want {
+				t.Errorf("status = %d, want %d", status, tt.want)
+			}
+		})
+	}
+}
+
+// A stateless service has no database or bus to wait for: it is ready as soon as it serves.
+func TestNewServer_StatelessServiceIsReadyWithoutDatabaseOrBus(t *testing.T) {
+	addr := startServerWithOptions(t, serviceapp.Options{Name: "asset-service", Stateless: true})
+	waitUntilReady(t, "http://"+addr)
 }
 
 // An ordinary start applies the academic one-current migration (000006) to a database that already

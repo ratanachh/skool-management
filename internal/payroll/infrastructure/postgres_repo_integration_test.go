@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -11,28 +12,23 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
-	memberInfra "github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
-	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	payrollMigrations "github.com/ratanachh/skool-management/migrations/payroll"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
 func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, payrollMigrations.MigrationFiles)
 	if pool == nil {
 		return
 	}
 	defer cleanup()
 
 	ctx := context.Background()
-	memberRepo, err := memberInfra.NewPostgresMemberRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
+	memberRepo := newMemoryStaffDirectory()
 	repo, err := infrastructure.NewPostgresPayrollRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -41,19 +37,10 @@ func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
 	schoolID := "school-" + uuid.NewString()
 	otherSchool := "school-" + uuid.NewString()
 	now := time.Now()
-	staff := &memberDomain.StaffMember{
+	staff := memberRepo.addStaff(memoryStaff{
 		ID: uuid.NewString(), SchoolID: schoolID, EmployeeCode: "E-" + uuid.NewString()[:8], UserID: "user-" + uuid.NewString(),
-		FirstName: "Ann", LastName: "Lee", Email: "ann-" + uuid.NewString()[:6] + "@x.test", Role: memberDomain.StaffRoleTeacher,
-		Status: memberDomain.StaffStatusActive, BankAccountHolderName: "Ann Lee", BankAccountNumber: "12345", BankName: "Demo Bank",
-		CreatedAt: now, UpdatedAt: now,
-	}
-	if err := memberRepo.CreateStaff(ctx, staff); err != nil {
-		t.Fatalf("create staff: %v", err)
-	}
-	got, err := memberRepo.GetStaff(ctx, schoolID, staff.ID)
-	if err != nil || got.BankAccountNumber != "12345" || got.BankName != "Demo Bank" {
-		t.Fatalf("bank columns did not round-trip: %v %+v", err, got)
-	}
+		FirstName: "Ann", LastName: "Lee", BankAccountHolderName: "Ann Lee", BankAccountNumber: "12345", BankName: "Demo Bank", Status: "ACTIVE",
+	})
 
 	outboxStore := outbox.NewStore()
 	salarySvc := service.NewSalaryService(repo, memberRepo, repo, outboxStore)
@@ -76,14 +63,10 @@ func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// Unpaid leave feeding the calculation.
-	leave := &memberDomain.StaffLeave{
-		ID: uuid.NewString(), SchoolID: schoolID, StaffID: staff.ID, LeaveType: memberDomain.LeaveTypeUnpaid,
+	memberRepo.addLeave(schoolID, domain.StaffLeave{
+		StaffID: staff.ID, LeaveType: domain.LeaveTypeUnpaid,
 		StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC),
-		TotalDays: 3, Status: memberDomain.LeaveStatusApproved, AppliedAt: now, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := memberRepo.CreateLeave(ctx, leave); err != nil {
-		t.Fatalf("create leave: %v", err)
-	}
+	})
 
 	res, err := payrollSvc.GenerateBatchPayrollRun(ctx, schoolID, service.GenerateBatchPayrollRunDTO{
 		PeriodLabel: "September 2026",
@@ -167,7 +150,7 @@ func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
 type payrollEnv struct {
 	pool    *pgxpool.Pool
 	repo    *infrastructure.PostgresPayrollRepository
-	members *memberInfra.PostgresMemberRepository
+	members *memoryStaffDirectory
 	salary  *service.SalaryService
 	payroll *service.PayrollService
 }
@@ -176,7 +159,7 @@ const maxTestConns = 4
 
 func newPayrollEnv(t *testing.T) *payrollEnv {
 	t.Helper()
-	base, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	base, cleanup := testutil.SetupTestPostgres(t, payrollMigrations.MigrationFiles)
 	if base == nil {
 		t.Skip("docker unavailable")
 	}
@@ -188,10 +171,7 @@ func newPayrollEnv(t *testing.T) *payrollEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	members, err := memberInfra.NewPostgresMemberRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
+	members := newMemoryStaffDirectory()
 	repo, err := infrastructure.NewPostgresPayrollRepository(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -210,18 +190,13 @@ func (e *payrollEnv) withRepos(repo domain.PayrollRepository, txs service.TxRunn
 }
 
 // staffWithSalary stores an ACTIVE staff member of schoolID with one active salary structure.
-func (e *payrollEnv) staffWithSalary(t *testing.T, schoolID string, base float64, deductions []domain.DeductionItem) *memberDomain.StaffMember {
+func (e *payrollEnv) staffWithSalary(t *testing.T, schoolID string, base float64, deductions []domain.DeductionItem) *memoryStaff {
 	t.Helper()
 	ctx := context.Background()
-	now := time.Now()
-	s := &memberDomain.StaffMember{
+	s := e.members.addStaff(memoryStaff{
 		ID: uuid.NewString(), SchoolID: schoolID, EmployeeCode: "E-" + uuid.NewString()[:8], UserID: "user-" + uuid.NewString(),
-		FirstName: "Staff", LastName: uuid.NewString()[:6], Email: uuid.NewString()[:8] + "@x.test", Role: memberDomain.StaffRoleTeacher,
-		Status: memberDomain.StaffStatusActive, BankAccountNumber: "000" + uuid.NewString()[:4], BankName: "Demo Bank", CreatedAt: now, UpdatedAt: now,
-	}
-	if err := e.members.CreateStaff(ctx, s); err != nil {
-		t.Fatalf("create staff: %v", err)
-	}
+		FirstName: "Staff", LastName: uuid.NewString()[:6], BankAccountNumber: "000" + uuid.NewString()[:4], BankName: "Demo Bank", Status: "ACTIVE",
+	})
 	if _, err := e.salary.CreateSalaryStructure(ctx, schoolID, service.CreateSalaryStructureDTO{StaffID: s.ID, BaseSalary: base, Deductions: deductions}); err != nil {
 		t.Fatalf("create salary: %v", err)
 	}
@@ -424,4 +399,74 @@ func TestPayrollIntegration_MoneyThroughNumericColumns(t *testing.T) {
 			t.Errorf("err = %v, want ErrInvalidSalaryStructure", err)
 		}
 	})
+}
+
+// memoryStaff is a staff member as member-service holds it, for the in-memory directory.
+type memoryStaff struct {
+	ID, SchoolID, UserID, EmployeeCode, FirstName, LastName string
+	BankAccountHolderName, BankAccountNumber, BankName      string
+	Status                                                  string
+}
+
+// memoryStaffDirectory stands in for member-service (service.StaffDirectory) in the database tests:
+// the school's staff only, every ACTIVE one for no IDs, the leaves stored for the named staff. Safe
+// for concurrent use. The HTTP adapter has its own tests (staff_directory_test.go).
+type memoryStaffDirectory struct {
+	mu     sync.Mutex
+	staff  []memoryStaff
+	leaves map[string][]domain.StaffLeave // by school
+}
+
+func newMemoryStaffDirectory() *memoryStaffDirectory {
+	return &memoryStaffDirectory{leaves: map[string][]domain.StaffLeave{}}
+}
+
+func (d *memoryStaffDirectory) addStaff(s memoryStaff) *memoryStaff {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.staff = append(d.staff, s)
+	return &s
+}
+
+func (d *memoryStaffDirectory) addLeave(schoolID string, l domain.StaffLeave) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.leaves[schoolID] = append(d.leaves[schoolID], l)
+}
+
+func (d *memoryStaffDirectory) PayrollProfiles(_ context.Context, schoolID string, staffIDs []string) ([]domain.StaffProfile, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []domain.StaffProfile
+	for _, s := range d.staff {
+		if s.SchoolID != schoolID || (len(staffIDs) > 0 && !slices.Contains(staffIDs, s.ID)) || (len(staffIDs) == 0 && s.Status != "ACTIVE") {
+			continue
+		}
+		out = append(out, domain.StaffProfile{ID: s.ID, FirstName: s.FirstName, LastName: s.LastName, EmployeeCode: s.EmployeeCode,
+			BankAccountHolderName: s.BankAccountHolderName, BankAccountNumber: s.BankAccountNumber, BankName: s.BankName})
+	}
+	return out, nil
+}
+
+func (d *memoryStaffDirectory) ApprovedLeaves(_ context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType string) ([]domain.StaffLeave, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []domain.StaffLeave
+	for _, l := range d.leaves[schoolID] {
+		if slices.Contains(staffIDs, l.StaffID) && (leaveType == "" || l.LeaveType == leaveType) && !l.EndDate.Before(from) && !l.StartDate.After(to) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func (d *memoryStaffDirectory) StaffIDByUser(_ context.Context, schoolID string, userID string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.staff {
+		if s.SchoolID == schoolID && s.UserID == userID && s.Status != "TERMINATED" {
+			return s.ID, nil
+		}
+	}
+	return "", nil
 }

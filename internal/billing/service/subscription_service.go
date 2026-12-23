@@ -8,8 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
-	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
-	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"go.uber.org/zap"
@@ -58,16 +56,43 @@ type ChangePlanResult struct {
 // SubscriptionService
 // -------------------------------------------------------------
 
+// SchoolStatusSync moves a school's own status with its subscription: active when a subscription
+// starts or a suspended one is paid again, suspended when dunning gives up on it.
+//
+// billing-service passes none (nil): the status travels by the billing.subscription.* events the
+// same changes publish, which tenant-service consumes (ADR-007). Only tests still pass one.
+type SchoolStatusSync interface {
+	ActivateSchool(ctx context.Context, tenantID string) error
+	SuspendSchool(ctx context.Context, tenantID string) error
+}
+
 type SubscriptionService struct {
 	repo         domain.BillingRepository
-	tenantSvc    *tenantService.TenantService
+	schools      SchoolStatusSync
 	memberClient *memberclient.Client
 	txs          TxRunner
 	outbox       OutboxAppender
 }
 
-func NewSubscriptionService(repo domain.BillingRepository, tenantSvc *tenantService.TenantService, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *SubscriptionService {
-	return &SubscriptionService{repo: repo, tenantSvc: tenantSvc, memberClient: memberClient, txs: txs, outbox: outboxStore}
+// NewSubscriptionService builds the subscription service. schools may be nil (see SchoolStatusSync).
+func NewSubscriptionService(repo domain.BillingRepository, schools SchoolStatusSync, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *SubscriptionService {
+	return &SubscriptionService{repo: repo, schools: schools, memberClient: memberClient, txs: txs, outbox: outboxStore}
+}
+
+// activateSchool and suspendSchool sync the school's status in process when a SchoolStatusSync is
+// set; without one there is nothing to do here, the subscription event carries the change.
+func (s *SubscriptionService) activateSchool(ctx context.Context, tenantID string) error {
+	if s.schools == nil {
+		return nil
+	}
+	return s.schools.ActivateSchool(ctx, tenantID)
+}
+
+func (s *SubscriptionService) suspendSchool(ctx context.Context, tenantID string) error {
+	if s.schools == nil {
+		return nil
+	}
+	return s.schools.SuspendSchool(ctx, tenantID)
 }
 
 // CreateSubscription starts a tenant on a plan. If TrialDays > 0 the subscription starts TRIALING
@@ -142,7 +167,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, dto Create
 	// subscription is the source of truth for billing; a tenant status sync failure (e.g. an
 	// invalid state transition because it's already active) shouldn't roll back a successfully
 	// created subscription, but it is logged so a mismatch can be investigated.
-	if _, err := s.tenantSvc.UpdateTenantStatus(ctx, dto.TenantID, tenantDomain.StatusActive); err != nil {
+	if err := s.activateSchool(ctx, dto.TenantID); err != nil {
 		logger.Warn("failed to sync tenant status to ACTIVE after subscription creation",
 			zap.String("tenant_id", dto.TenantID), zap.String("subscription_id", sub.ID), zap.Error(err))
 	}
@@ -371,7 +396,7 @@ func (s *SubscriptionService) ProcessDunning(ctx context.Context) (*ProcessDunni
 		if err != nil {
 			return result, err
 		}
-		if _, err := s.tenantSvc.UpdateTenantStatus(ctx, sub.TenantID, tenantDomain.StatusSuspended); err != nil {
+		if err := s.suspendSchool(ctx, sub.TenantID); err != nil {
 			// Non-fatal to the dunning run itself (e.g. tenant may already be suspended by another
 			// path), but logged so a mismatch between subscription and tenant status is visible.
 			logger.Warn("failed to sync tenant status to SUSPENDED during dunning",
@@ -419,7 +444,8 @@ func (s *SubscriptionService) ReactivateAfterPayment(ctx context.Context, subscr
 	if sub.Status != domain.SubscriptionStatusPastDue && sub.Status != domain.SubscriptionStatusSuspended {
 		return nil
 	}
-	wasSuspended := sub.Status == domain.SubscriptionStatusSuspended
+	previous := sub.Status
+	wasSuspended := previous == domain.SubscriptionStatusSuspended
 	sub.Status = domain.SubscriptionStatusActive
 	sub.FailedPaymentAttempts = 0
 	sub.GracePeriodEndsAt = nil
@@ -429,13 +455,14 @@ func (s *SubscriptionService) ReactivateAfterPayment(ctx context.Context, subscr
 		}
 		return publishBillingEvent(ctx, s.outbox, tx, domain.EventSubscriptionReactivated, sub.TenantID, domain.SubscriptionChangedPayload{
 			SubscriptionID: sub.ID, TenantID: sub.TenantID, PlanID: sub.PlanID, Status: string(sub.Status),
+			PreviousStatus: string(previous),
 		})
 	})
 	if err != nil {
 		return err
 	}
 	if wasSuspended {
-		if _, err := s.tenantSvc.UpdateTenantStatus(ctx, sub.TenantID, tenantDomain.StatusActive); err != nil {
+		if err := s.activateSchool(ctx, sub.TenantID); err != nil {
 			return fmt.Errorf("failed to reactivate tenant after payment: %w", err)
 		}
 	}

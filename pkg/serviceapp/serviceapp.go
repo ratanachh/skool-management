@@ -1,7 +1,8 @@
-// Package serviceapp is the startup and shutdown every database-backed service shares: config,
+// Package serviceapp is the startup and shutdown every service behind the API gateway shares: config,
 // logging, Postgres and its migrations, NATS and its streams, the outbox relay, the HTTP middleware
 // stack, and an orderly stop. A service's main only wires up its own repositories, services and
-// routes. The API gateway has no database or relay, so it doesn't use this.
+// routes. A service without data (Options.Stateless) skips Postgres, NATS and the relay. The API
+// gateway has its own startup, so it doesn't use this.
 package serviceapp
 
 import (
@@ -25,6 +26,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
+	"github.com/valyala/fasthttp"
 	"go.uber.org/zap"
 )
 
@@ -32,8 +34,8 @@ const (
 	setupTimeout    = 10 * time.Second
 	shutdownTimeout = 10 * time.Second
 
-	// bodyLimit is the largest request body a service reads. No service takes a file: uploads are
-	// handled by the API gateway or go straight to storage.
+	// bodyLimit is the largest request body a service reads, unless WithRequestLimits grants a larger
+	// one to a request that carries a file.
 	bodyLimit = 1 << 20
 	// maxConnections is how many connections a service serves at once.
 	maxConnections = 1024
@@ -56,6 +58,31 @@ type Options struct {
 	Migrations embed.FS
 	// Streams are ensured to exist before the service starts publishing.
 	Streams []Stream
+	// Stateless marks a service with no database and no events: Start connects to neither Postgres
+	// nor NATS and runs no outbox relay, and Migrations and Streams must be empty.
+	Stateless bool
+}
+
+// serverOptions are what a ServerOption changes in NewServer.
+type serverOptions struct {
+	multipartOnly func(c *fiber.Ctx) bool
+	requestLimits func(header *fasthttp.RequestHeader) fasthttp.RequestConfig
+}
+
+// ServerOption changes NewServer's defaults for a service that takes files.
+type ServerOption func(*serverOptions)
+
+// WithMultipart names the requests that must carry a multipart body instead of JSON (see
+// middleware.RequireJSON).
+func WithMultipart(multipartOnly func(c *fiber.Ctx) bool) ServerOption {
+	return func(o *serverOptions) { o.multipartOnly = multipartOnly }
+}
+
+// WithRequestLimits decides a request's body limit and timeouts once its headers have arrived, before
+// its body has (fasthttp's HeaderReceived). Without it every request gets the default limit. It runs
+// outside every recover and before any middleware, so it must not panic or block.
+func WithRequestLimits(limits func(header *fasthttp.RequestHeader) fasthttp.RequestConfig) ServerOption {
+	return func(o *serverOptions) { o.requestLimits = limits }
 }
 
 // Runtime is a started service's shared dependencies.
@@ -86,9 +113,16 @@ func Start(opts Options) (*Runtime, error) {
 	logger.InitLogger(cfg.AppEnv)
 	logger.Info("Starting "+opts.Title, zap.Int("port", cfg.Port))
 
-	r := &Runtime{Config: cfg, Outbox: outbox.NewStore(), opts: opts}
+	if opts.Stateless && (len(opts.Streams) > 0 || opts.Migrations != (embed.FS{})) {
+		return nil, fmt.Errorf("%s is stateless but declares migrations or streams", opts.Name)
+	}
+	r := &Runtime{Config: cfg, opts: opts}
 	r.Ctx, r.stop = signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	r.SetupCtx, r.cancelSetup = context.WithTimeout(context.Background(), setupTimeout)
+	if opts.Stateless {
+		return r, nil
+	}
+	r.Outbox = outbox.NewStore()
 
 	if err := r.connect(); err != nil {
 		r.close()
@@ -128,6 +162,12 @@ func (r *Runtime) connect() error {
 	return nil
 }
 
+// Unstarted is a runtime for opts that connects to nothing, for tests that serve a service's routes
+// with NewServer. A service's main uses Start.
+func Unstarted(cfg *config.Config, opts Options) *Runtime {
+	return &Runtime{Config: cfg, opts: opts}
+}
+
 // Go runs fn in the background. Serve waits for it, before closing Postgres and NATS, once ctx ends.
 func (r *Runtime) Go(fn func(ctx context.Context)) {
 	r.background.Go(func() { fn(r.Ctx) })
@@ -139,8 +179,12 @@ func (r *Runtime) Go(fn func(ctx context.Context)) {
 //
 // It sets no CORS headers on purpose: browsers never call a service directly, only through the API
 // gateway, so no other origin should be able to read a response from one.
-func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
+func (r *Runtime) NewServer(fiberConfig fiber.Config, options ...ServerOption) *fiber.App {
 	cfg := r.Config
+	var opts serverOptions
+	for _, option := range options {
+		option(&opts)
+	}
 	// Strings read from a request stay valid after it, also if one is kept by mistake.
 	fiberConfig.Immutable = true
 	// The same for every service, whatever its own config says.
@@ -153,16 +197,20 @@ func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 	server := fiber.New(fiberConfig)
 	server.Use(recover.New())
 	server.Use(middleware.RefuseContentEncoding)
-	server.Use(middleware.RequireJSON(nil))
+	server.Use(middleware.RequireJSON(opts.multipartOnly))
 	server.Use(fiberLogger.New())
 	server.Use(middleware.UserIdentityMiddleware(
 		zitadel.NewTokenVerifier(cfg.Zitadel.URL, cfg.Zitadel.Issuer, cfg.Zitadel.ProjectID, cfg.Zitadel.HostHeader),
 		r.GatewayIdentityVerifier(),
 	))
-	health.NewHandler(r.opts.Name,
-		health.PingCheck("postgres", r.DB.Pool),
-		health.PingCheck("nats", r.Bus),
-	).RegisterRoutes(server)
+	if opts.requestLimits != nil {
+		server.Server().HeaderReceived = opts.requestLimits
+	}
+	var checks []health.Check
+	if !r.opts.Stateless {
+		checks = append(checks, health.PingCheck("postgres", r.DB.Pool), health.PingCheck("nats", r.Bus))
+	}
+	health.NewHandler(r.opts.Name, checks...).RegisterRoutes(server)
 	return server
 }
 

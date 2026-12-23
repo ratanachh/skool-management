@@ -21,10 +21,8 @@ type Querier interface {
 }
 
 // PostgresPayrollRepository implements domain.PayrollRepository against PostgreSQL via pgxpool.
-// Like internal/billing shares tenant-service's database, payroll shares member-service's database
-// (skool_member) — it exists purely to pay the staff that service already owns. It therefore also
-// shares member-service's outbox_events table (see migrations/member/000006) rather than owning
-// its own — the outbox lives in the database, not the bounded context.
+// payroll-service has its own database (skool_payroll, migrations/payroll, ADR-007) with its own
+// outbox_events table; staff records stay in member-service and are read over HTTP.
 type PostgresPayrollRepository struct {
 	db   Querier
 	pool *pgxpool.Pool

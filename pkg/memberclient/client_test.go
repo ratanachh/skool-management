@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -290,6 +291,52 @@ func TestStaffByUser(t *testing.T) {
 	}
 }
 
+func TestPayrollStaffByUser(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		wantStaff string
+		wantErr   bool
+		wantUnav  bool
+	}{
+		{name: "staff found", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"stf-1"}}`, wantStaff: "stf-1"},
+		{name: "no staff row", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":""}}`},
+		{name: "500 is unavailable", status: http.StatusInternalServerError, body: `{}`, wantErr: true, wantUnav: true},
+		{name: "403 is an error", status: http.StatusForbidden, body: `{}`, wantErr: true},
+		{name: "invalid JSON is an error", status: http.StatusOK, body: `{"success":true,"data":`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotTenant string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotTenant = r.URL.Path, memberclienttest.TenantID(r)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			c := memberclienttest.NewClient(srv.URL)
+			staffID, err := c.PayrollStaffByUser(context.Background(), "school-1", "usr-1")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if tt.wantUnav && !errors.Is(err, memberclient.ErrUnavailable) {
+				t.Errorf("err = %v, want ErrUnavailable", err)
+			}
+			if staffID != tt.wantStaff {
+				t.Errorf("staff = %q, want %q", staffID, tt.wantStaff)
+			}
+			if gotPath != "/staff/payroll-by-user/usr-1" || gotTenant != "school-1" {
+				t.Errorf("request = %q for %q, want /staff/payroll-by-user/usr-1 for school-1", gotPath, gotTenant)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").PayrollStaffByUser(context.Background(), "school-1", ""); err == nil {
+		t.Error("expected an error without a user")
+	}
+}
+
 func TestClient_TypesAndStudentGuardianMethods(t *testing.T) {
 	auth := memberclient.AuthorizedStudents{StudentIDs: []string{"st-1", "st-2"}}
 	if !auth.Contains("st-1") || auth.Contains("st-3") {
@@ -479,5 +526,148 @@ func TestGuardianUsersByStudents_SplitsLongLists(t *testing.T) {
 	failOn.Store(2)
 	if _, err := client.GuardianUsersByStudents(context.Background(), tenant, ids); err == nil {
 		t.Error("a failed second call did not fail the lookup")
+	}
+}
+
+func TestPayrollProfiles_AllActiveOrSplitIDsAndFailClosed(t *testing.T) {
+	var calls atomic.Int32
+	var failOn atomic.Int32
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if r.URL.Path != "/staff/payroll-profiles" || r.Method != http.MethodPost || memberclienttest.TenantID(r) != tenant {
+			http.Error(w, "unexpected call", http.StatusBadRequest)
+			return
+		}
+		if failOn.Load() == n {
+			http.Error(w, "boom", http.StatusServiceUnavailable)
+			return
+		}
+		var body struct {
+			StaffIDs []string `json:"staff_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.StaffIDs == nil || len(body.StaffIDs) > memberclient.MaxStaffPerPayrollLookup {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		staff := []memberclient.PayrollProfile{}
+		for _, id := range body.StaffIDs {
+			staff = append(staff, memberclient.PayrollProfile{ID: id, FirstName: "F", BankAccountNumber: "acct-" + id})
+		}
+		if len(body.StaffIDs) == 0 {
+			staff = append(staff, memberclient.PayrollProfile{ID: "active-1", EmployeeCode: "E1", BankName: "Bank"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"staff": staff}})
+	})
+	client := memberclienttest.NewClient(srv.URL)
+
+	got, err := client.PayrollProfiles(context.Background(), tenant, nil)
+	if err != nil || calls.Load() != 1 || len(got) != 1 || got[0].ID != "active-1" || got[0].BankName != "Bank" {
+		t.Fatalf("all active = %+v, %v after %d calls; want one call with an empty list", got, err, calls.Load())
+	}
+
+	calls.Store(0)
+	ids := make([]string, 1001)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("stf-%d", i)
+	}
+	got, err = client.PayrollProfiles(context.Background(), tenant, ids)
+	if err != nil || calls.Load() != 3 || len(got) != len(ids) || got[1000].BankAccountNumber != "acct-stf-1000" {
+		t.Fatalf("calls = %d, profiles = %d, err %v; want 3 calls and %d profiles", calls.Load(), len(got), err, len(ids))
+	}
+
+	calls.Store(0)
+	failOn.Store(2)
+	if got, err := client.PayrollProfiles(context.Background(), tenant, ids); err == nil || got != nil {
+		t.Errorf("a failed second call gave %d profiles, %v; want no profiles and an error", len(got), err)
+	}
+	if _, err := client.PayrollProfiles(context.Background(), "", ids); err == nil {
+		t.Error("a lookup without a school was sent")
+	}
+}
+
+func TestPayrollProfiles_AnswerWithoutAListFails(t *testing.T) {
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
+	})
+	if got, err := memberclienttest.NewClient(srv.URL).PayrollProfiles(context.Background(), tenant, nil); err == nil {
+		t.Errorf("PayrollProfiles = %+v, want an error for an answer without a list", got)
+	}
+}
+
+func TestApprovedLeaves_SendsTheRangeAndParsesDates(t *testing.T) {
+	var calls atomic.Int32
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body struct {
+			StaffIDs  []string `json:"staff_ids"`
+			From      string   `json:"from"`
+			To        string   `json:"to"`
+			LeaveType string   `json:"leave_type"`
+		}
+		if r.URL.Path != "/staff/approved-leaves" || memberclienttest.TenantID(r) != tenant ||
+			json.NewDecoder(r.Body).Decode(&body) != nil || body.From != "2026-11-01" || body.To != "2026-11-30" ||
+			body.LeaveType != "UNPAID" || len(body.StaffIDs) == 0 || len(body.StaffIDs) > memberclient.MaxStaffPerPayrollLookup {
+			http.Error(w, "unexpected call", http.StatusBadRequest)
+			return
+		}
+		leaves := []map[string]string{}
+		if body.StaffIDs[0] == "stf-0" {
+			leaves = append(leaves, map[string]string{"staff_id": "stf-0", "leave_type": "UNPAID", "start_date": "2026-11-03", "end_date": "2026-11-04"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"leaves": leaves}})
+	})
+	client := memberclienttest.NewClient(srv.URL)
+	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	ids := make([]string, 501)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("stf-%d", i)
+	}
+
+	got, err := client.ApprovedLeaves(context.Background(), tenant, ids, from, to, "UNPAID")
+	if err != nil || calls.Load() != 2 || len(got) != 1 {
+		t.Fatalf("ApprovedLeaves = %+v, %v after %d calls; want one leave from 2 calls", got, err, calls.Load())
+	}
+	want := memberclient.ApprovedLeave{StaffID: "stf-0", LeaveType: "UNPAID", StartDate: time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)}
+	if got[0] != want {
+		t.Errorf("leave = %+v, want %+v", got[0], want)
+	}
+
+	calls.Store(0)
+	if got, err := client.ApprovedLeaves(context.Background(), tenant, nil, from, to, ""); err != nil || len(got) != 0 || calls.Load() != 0 {
+		t.Errorf("no staff = %+v, %v after %d calls; want nothing and no call", got, err, calls.Load())
+	}
+}
+
+func TestApprovedLeaves_FailsClosed(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "member refuses the caller", status: http.StatusForbidden, body: `{"success":false}`},
+		{name: "member fails", status: http.StatusInternalServerError, body: `{"success":false}`},
+		{name: "answer without a list", status: http.StatusOK, body: `{"success":true,"data":{}}`},
+		{name: "a leave with a bad date", status: http.StatusOK, body: `{"success":true,"data":{"leaves":[{"staff_id":"s","start_date":"3 Nov","end_date":"2026-11-04"}]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			day := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+			if got, err := memberclienttest.NewClient(srv.URL).ApprovedLeaves(context.Background(), tenant, []string{"s"}, day, day, ""); err == nil || got != nil {
+				t.Errorf("ApprovedLeaves = %+v, %v; want no leaves and an error", got, err)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").ApprovedLeaves(context.Background(), "", []string{"s"}, time.Now(), time.Now(), ""); err == nil {
+		t.Error("a lookup without a school was sent")
 	}
 }

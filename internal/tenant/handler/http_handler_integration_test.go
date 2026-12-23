@@ -3,9 +3,14 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -315,6 +320,7 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 		internalApp := fiber.New()
 		internalApp.Use(func(c *fiber.Ctx) error {
 			c.Locals(middleware.LocalTenantID, c.Get("X-Test-Tenant"))
+			c.Locals(middleware.LocalServiceCaller, "notification-service")
 			return c.Next()
 		})
 		handler.NewTenantHandler(svc).RegisterInternalRoutes(internalApp)
@@ -479,4 +485,101 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 			t.Errorf("created %d, rows %d, want exactly one school (statuses %v)", created, rows, statuses)
 		}
 	})
+}
+
+// updateStatusGolden rewrites testdata/status_and_limits.golden from the current code.
+var updateStatusGolden = flag.Bool("update-golden", false, "rewrite testdata/status_and_limits.golden")
+
+var (
+	goldenTimestamp = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
+	goldenUUID      = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+)
+
+// goldenPlanLimits is a plan source answering every plan with the same limits.
+type goldenPlanLimits struct{}
+
+func (goldenPlanLimits) PlanLimits(_ context.Context, _ string, _ string) (*service.PlanLimits, error) {
+	return &service.PlanLimits{MaxStudents: 450, MaxTeachers: 30, MaxStorageMB: 2048}, nil
+}
+
+// The public and internal answers that show a school's status or its plan limits are the same as on
+// develop before tenant-service stopped running billing's code (testdata/status_and_limits.golden,
+// recorded there): registration, the status change, the school list and reads, and the gateway's
+// policy and status lookups.
+func TestTenantRoutes_StatusAndLimitsAnswersMatchGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresTenantRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewTenantService(repo, repo, outbox.NewStore())
+	svc.UsePlanLimits(goldenPlanLimits{})
+	app := newTenantSecurityApp(svc)
+	internalApp := fiber.New()
+	internalApp.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, c.Get("X-Test-Tenant"))
+		c.Locals(middleware.LocalServiceCaller, "api-gateway")
+		return c.Next()
+	})
+	handler.NewTenantHandler(svc).RegisterInternalRoutes(internalApp)
+
+	var got strings.Builder
+	record := func(name string, status int, raw []byte) {
+		body := goldenUUID.ReplaceAllString(goldenTimestamp.ReplaceAllString(string(raw), "<time>"), "<id>")
+		fmt.Fprintf(&got, "### %s\n%d %s\n\n", name, status, body)
+	}
+
+	status, raw := tenantCall(t, app, http.MethodPost, "/api/v1/tenants/", "SUPER_ADMIN", "",
+		`{"school_name":"Golden School","subdomain":"golden","admin_email":"admin@golden.edu","plan_tier":"plan-growth-monthly"}`)
+	record("POST /tenants (register)", status, raw)
+	var registered struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &registered); err != nil || registered.Data.ID == "" {
+		t.Fatalf("register: %d %s (%v)", status, raw, err)
+	}
+	id := registered.Data.ID
+
+	status, raw = tenantCall(t, app, http.MethodGet, "/api/v1/tenants/"+id, "SCHOOL_ADMIN", id, "")
+	record("GET /tenants/:id (trial)", status, raw)
+	status, raw = tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/"+id+"/status", "SUPER_ADMIN", "", `{"status":"ACTIVE"}`)
+	record("PATCH /tenants/:id/status ACTIVE", status, raw)
+	status, raw = tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/"+id+"/status", "SUPER_ADMIN", "", `{"status":"SUSPENDED"}`)
+	record("PATCH /tenants/:id/status SUSPENDED", status, raw)
+	status, raw = tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/"+id+"/status", "SUPER_ADMIN", "", `{"status":"SUSPENDED"}`)
+	record("PATCH /tenants/:id/status SUSPENDED again", status, raw)
+	status, raw = tenantCall(t, app, http.MethodGet, "/api/v1/tenants/?status=SUSPENDED", "SUPER_ADMIN", "", "")
+	record("GET /tenants?status=SUSPENDED", status, raw)
+	status, raw = tenantCall(t, app, http.MethodGet, "/api/v1/tenants/me", "SCHOOL_ADMIN", id, "")
+	record("GET /tenants/me (suspended)", status, raw)
+	status, raw = tenantCall(t, app, http.MethodGet, "/api/v1/tenants/public/golden", "", "", "")
+	record("GET /tenants/public/:subdomain", status, raw)
+	status, raw = tenantCall(t, internalApp, http.MethodGet, "/tenant/status", "", id, "")
+	record("GET /internal/tenant/status", status, raw)
+	status, raw = tenantCall(t, internalApp, http.MethodGet, "/tenant/policies", "", id, "")
+	record("GET /internal/tenant/policies", status, raw)
+
+	golden := filepath.Join("testdata", "status_and_limits.golden")
+	if *updateStatusGolden {
+		if err := os.MkdirAll("testdata", 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, []byte(got.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.String() != string(want) {
+		t.Errorf("answers differ from %s:\n--- got\n%s\n--- want\n%s", golden, got.String(), want)
+	}
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
-	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
 // fakePolicySource is read from background goroutines too, so its failure is switched with a lock.
@@ -63,38 +62,6 @@ func TestMayPassMaintenance(t *testing.T) {
 	}
 }
 
-func TestCheckUpload(t *testing.T) {
-	limits := platformclient.UploadLimits{MaxUploadSizeMB: 2, AllowedMIMETypes: []string{"image/png", "Application/PDF"}}
-	tests := []struct {
-		name        string
-		limits      platformclient.UploadLimits
-		contentType string
-		size        int64
-		want        error
-	}{
-		{name: "allowed", limits: limits, contentType: "image/png", size: 1 << 20},
-		{name: "at the limit", limits: limits, contentType: "image/png", size: 2 << 20},
-		{name: "over the limit", limits: limits, contentType: "image/png", size: 2<<20 + 1, want: storage.ErrFileTooLarge},
-		{name: "blocked type", limits: limits, contentType: "video/mp4", size: 1, want: storage.ErrFileTypeNotAllowed},
-		{name: "empty type is refused when a list is set", limits: limits, contentType: "", size: 1, want: storage.ErrFileTypeNotAllowed},
-		{name: "parameters and case are ignored", limits: limits, contentType: "application/pdf; charset=binary", size: 1},
-		{name: "unknown size passes the size rule", limits: limits, contentType: "image/png", size: 0},
-		{name: "no list allows any type", limits: platformclient.UploadLimits{MaxUploadSizeMB: 2}, contentType: "video/mp4", size: 1},
-		{name: "no limit allows any size", limits: platformclient.UploadLimits{}, contentType: "video/mp4", size: 1 << 40},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := service.NewPlatformPolicyService(&fakePolicySource{policy: &platformclient.GatewayPolicy{Uploads: tt.limits}})
-			if err := svc.RefreshPolicy(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			if err := svc.CheckUpload(tt.contentType, tt.size); !errors.Is(err, tt.want) {
-				t.Errorf("err = %v, want %v", err, tt.want)
-			}
-		})
-	}
-}
-
 func TestPlatformPolicy_FailedReadKeepsTheLastValue(t *testing.T) {
 	ctx := context.Background()
 	source := &fakePolicySource{policy: &platformclient.GatewayPolicy{Maintenance: platformclient.MaintenanceState{IsActive: true}}}
@@ -115,9 +82,6 @@ func TestPlatformPolicy_NothingKnownYetAllowsTraffic(t *testing.T) {
 	svc := service.NewPlatformPolicyService(&fakePolicySource{down: errors.New("tenant-service is down")})
 	if svc.Maintenance().IsActive {
 		t.Error("with nothing known, maintenance must not block traffic")
-	}
-	if err := svc.CheckUpload("video/mp4", 1<<40); err != nil {
-		t.Errorf("with nothing known, the gateway's own limits are all that apply: %v", err)
 	}
 }
 

@@ -331,3 +331,40 @@ func TestPlanService_Coupons(t *testing.T) {
 		}
 	})
 }
+
+// PlanLimits gives a joinable plan's quotas; a missing plan and an inactive one are both
+// ErrPlanNotFound, so tenant-service refuses either as an unknown plan.
+func TestPlanService_PlanLimits(t *testing.T) {
+	t.Parallel()
+	svc, repo, _ := newTestPlanService(t)
+	ctx := context.Background()
+	active := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100, MaxStudents: 300, MaxTeachers: 25, MaxStorageMB: 25600})
+	retired := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Old", PricingModel: domain.PricingModelFlatFee, FlatPrice: 10})
+	retired.IsActive = false
+	if err := repo.UpdatePlan(ctx, retired); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		planID  string
+		want    *domain.PlanLimits
+		wantErr error
+	}{
+		{name: "active plan", planID: active.ID, want: &domain.PlanLimits{MaxStudents: 300, MaxTeachers: 25, MaxStorageMB: 25600}},
+		{name: "inactive plan", planID: retired.ID, wantErr: domain.ErrPlanNotFound},
+		{name: "missing plan", planID: "plan-nope", wantErr: domain.ErrPlanNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := svc.PlanLimits(ctx, tt.planID)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if tt.want != nil && *got != *tt.want {
+				t.Errorf("limits = %+v, want %+v", *got, *tt.want)
+			}
+		})
+	}
+}

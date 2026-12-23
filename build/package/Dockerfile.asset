@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for asset-service
+FROM golang:1.26.6-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/asset-service ./cmd/asset-service
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/asset-service /app/asset-service
+EXPOSE 8088
+ENTRYPOINT ["/app/asset-service"]

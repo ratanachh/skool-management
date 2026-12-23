@@ -132,6 +132,19 @@ func (s *PlanService) GetPlan(ctx context.Context, id string) (*domain.Subscript
 	return s.repo.GetPlan(ctx, id)
 }
 
+// PlanLimits gives the quotas of a plan a school can join. A missing plan and one no longer offered
+// (inactive) are both domain.ErrPlanNotFound.
+func (s *PlanService) PlanLimits(ctx context.Context, id string) (*domain.PlanLimits, error) {
+	plan, err := s.repo.GetPlan(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read plan %s: %w", id, err)
+	}
+	if !plan.IsActive {
+		return nil, domain.ErrPlanNotFound
+	}
+	return &domain.PlanLimits{MaxStudents: plan.MaxStudents, MaxTeachers: plan.MaxTeachers, MaxStorageMB: plan.MaxStorageMB}, nil
+}
+
 func (s *PlanService) ListPlans(ctx context.Context, activeOnly bool) ([]*domain.SubscriptionPlan, error) {
 	return s.repo.ListPlans(ctx, activeOnly)
 }

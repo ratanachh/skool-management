@@ -1,50 +1,5 @@
 basePath: /api/v1
 definitions:
-  domain.AllowanceItem:
-    properties:
-      amount:
-        type: number
-      name:
-        type: string
-      type:
-        $ref: '#/definitions/domain.AllowanceType'
-    type: object
-  domain.AllowanceType:
-    enum:
-    - HOUSING
-    - TRANSPORT
-    - MEDICAL
-    - OTHER
-    type: string
-    x-enum-varnames:
-    - AllowanceHousing
-    - AllowanceTransport
-    - AllowanceMedical
-    - AllowanceOther
-  domain.DeductionItem:
-    properties:
-      amount:
-        description: currency amount, or percentage points if IsPercentage
-        type: number
-      is_percentage:
-        type: boolean
-      name:
-        type: string
-      type:
-        $ref: '#/definitions/domain.DeductionType'
-    type: object
-  domain.DeductionType:
-    enum:
-    - TAX
-    - SOCIAL_SECURITY
-    - PENSION
-    - OTHER
-    type: string
-    x-enum-varnames:
-    - DeductionTax
-    - DeductionSocialSecurity
-    - DeductionPension
-    - DeductionOther
   domain.EmergencyContact:
     properties:
       name:
@@ -114,34 +69,27 @@ definitions:
     - PTMStatusDeclined
     - PTMStatusCompleted
     - PTMStatusCancelled
-  domain.PayslipLineItemCategory:
-    enum:
-    - ALLOWANCE
-    - DEDUCTION
-    - UNPAID_LEAVE
-    - BONUS
-    - OVERTIME
-    - ADJUSTMENT
-    - DEDUCTION_SHORTFALL
-    type: string
-    x-enum-comments:
-      LineItemAdjustment: manual correction, positive or negative
-    x-enum-descriptions:
-    - ""
-    - ""
-    - ""
-    - ""
-    - ""
-    - manual correction, positive or negative
-    - ""
-    x-enum-varnames:
-    - LineItemAllowance
-    - LineItemDeduction
-    - LineItemUnpaidLeave
-    - LineItemBonus
-    - LineItemOvertime
-    - LineItemAdjustment
-    - LineItemDeductionShortfall
+  domain.PayrollProfile:
+    properties:
+      bank_account_holder_name:
+        type: string
+      bank_account_number:
+        type: string
+      bank_name:
+        type: string
+      department:
+        type: string
+      designation:
+        type: string
+      employee_code:
+        type: string
+      first_name:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+    type: object
   domain.PortalStudent:
     properties:
       admission_number:
@@ -259,6 +207,37 @@ definitions:
       student_user_id:
         type: string
     type: object
+  handler.ApprovedLeaveItem:
+    properties:
+      end_date:
+        type: string
+      leave_type:
+        type: string
+      staff_id:
+        type: string
+      start_date:
+        type: string
+    type: object
+  handler.ApprovedLeavesRequest:
+    properties:
+      from:
+        type: string
+      leave_type:
+        type: string
+      staff_ids:
+        items:
+          type: string
+        type: array
+      to:
+        type: string
+    type: object
+  handler.ApprovedLeavesResponse:
+    properties:
+      leaves:
+        items:
+          $ref: '#/definitions/handler.ApprovedLeaveItem'
+        type: array
+    type: object
   handler.GuardiansByStudentsRequest:
     properties:
       student_ids:
@@ -284,6 +263,25 @@ definitions:
       student_id:
         type: string
       user_id:
+        type: string
+    type: object
+  handler.PayrollProfilesRequest:
+    properties:
+      staff_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  handler.PayrollProfilesResponse:
+    properties:
+      staff:
+        items:
+          $ref: '#/definitions/domain.PayrollProfile'
+        type: array
+    type: object
+  handler.PayrollStaffByUserResponse:
+    properties:
+      staff_id:
         type: string
     type: object
   handler.StaffByUserResponse:
@@ -333,18 +331,6 @@ definitions:
       meta: {}
       success:
         type: boolean
-    type: object
-  service.AddPayslipAdjustmentDTO:
-    properties:
-      amount:
-        description: positive adds to net pay; ADJUSTMENT may be negative
-        type: number
-      category:
-        allOf:
-        - $ref: '#/definitions/domain.PayslipLineItemCategory'
-        description: BONUS, OVERTIME, or ADJUSTMENT
-      name:
-        type: string
     type: object
   service.AdmitStudentDTO:
     properties:
@@ -479,23 +465,6 @@ definitions:
       review_date:
         type: string
     type: object
-  service.CreateSalaryStructureDTO:
-    properties:
-      allowances:
-        items:
-          $ref: '#/definitions/domain.AllowanceItem'
-        type: array
-      base_salary:
-        type: number
-      deductions:
-        items:
-          $ref: '#/definitions/domain.DeductionItem'
-        type: array
-      effective_from:
-        type: string
-      staff_id:
-        type: string
-    type: object
   service.CreateStaffDTO:
     properties:
       blood_group:
@@ -527,22 +496,6 @@ definitions:
       role:
         $ref: '#/definitions/domain.StaffRole'
       subject_ids:
-        items:
-          type: string
-        type: array
-    type: object
-  service.GenerateBatchPayrollRunDTO:
-    properties:
-      generated_by_user_id:
-        type: string
-      period_end:
-        type: string
-      period_label:
-        type: string
-      period_start:
-        type: string
-      staff_ids:
-        description: empty = every ACTIVE staff member
         items:
           type: string
         type: array
@@ -615,23 +568,6 @@ definitions:
         allOf:
         - $ref: '#/definitions/domain.LeaveRequestStatus'
         description: APPROVED or REJECTED
-    type: object
-  service.UpdateSalaryStructureDTO:
-    properties:
-      allowances:
-        items:
-          $ref: '#/definitions/domain.AllowanceItem'
-        type: array
-      base_salary:
-        type: number
-      deductions:
-        items:
-          $ref: '#/definitions/domain.DeductionItem'
-        type: array
-      effective_from:
-        type: string
-      is_active:
-        type: boolean
     type: object
   service.UpdateStaffDTO:
     properties:
@@ -1059,6 +995,59 @@ paths:
       summary: '[Internal] Check a parent''s claim to be a student''s guardian'
       tags:
       - internal
+  /internal/staff/approved-leaves:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        The APPROVED leaves of the given staff of the token's school (1 to 500 IDs) that overlap from..to
+        (YYYY-MM-DD, inclusive), of leave_type only when given. Unknown IDs and IDs of another school have
+        no leaves in the answer. Only payroll-service may call it. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Staff IDs, date range and optional leave type
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ApprovedLeavesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.ApprovedLeavesResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
+      summary: '[Internal] Approved leaves of staff members in a date range'
+      tags:
+      - internal
   /internal/staff/by-user/{userId}:
     get:
       description: |-
@@ -1151,6 +1140,106 @@ paths:
       security:
       - ServiceToken: []
       summary: '[Internal] Check which staff IDs exist in the school'
+      tags:
+      - internal
+  /internal/staff/payroll-by-user/{userId}:
+    get:
+      description: |-
+        Returns the ID of the staff member of the token's school linked to the user, whatever their status
+        (TERMINATED included), or an empty staff_id when the user has no staff row there. The school comes
+        from the service token. Only payroll-service may call it. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Platform user ID (from a verified user token)
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.PayrollStaffByUserResponse'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
+      summary: '[Internal] Resolve a platform user to their staff ID for payroll,
+        any status'
+      tags:
+      - internal
+  /internal/staff/payroll-profiles:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        The payslip header fields and bank account of the given staff of the token's school (up to 500 IDs,
+        any status), or of every ACTIVE staff member when staff_ids is empty or left out. Unknown IDs and IDs
+        of another school are omitted. Holds bank details: only payroll-service may call it, and the answer
+        is never logged. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Staff IDs; empty for all active staff
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handler.PayrollProfilesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.PayrollProfilesResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
+      summary: '[Internal] Payroll profiles of staff members'
       tags:
       - internal
   /internal/students:
@@ -1619,413 +1708,6 @@ paths:
       summary: List my requested PTM appointments
       tags:
       - parent-portal
-  /payroll-runs:
-    get:
-      parameters:
-      - description: Filter by status (DRAFT, PENDING_APPROVAL, APPROVED, PAID, CANCELLED)
-        in: query
-        name: status
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: List payroll runs
-      tags:
-      - payroll-runs
-    post:
-      consumes:
-      - application/json
-      description: Auto-generates a DRAFT payroll run with one DRAFT payslip per active
-        staff member with an active salary structure, itemizing allowances, standard
-        deductions, and approved unpaid-leave deductions for the period
-      parameters:
-      - description: Batch generation payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/service.GenerateBatchPayrollRunDTO'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Generate a batch payroll run
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}:
-    get:
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Get a payroll run
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/approve:
-    post:
-      description: Moves a PENDING_APPROVAL run to APPROVED, unlocking the bank disbursement
-        report
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Approve a payroll run
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/cancel:
-    post:
-      description: Voids a DRAFT or PENDING_APPROVAL run and all of its payslips
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Cancel a payroll run
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/disbursement-report:
-    get:
-      description: Exports the batch bank-transfer rows (account holder, account number,
-        bank, net amount) for an APPROVED or PAID payroll run
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Generate the bank disbursement report
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/mark-paid:
-    post:
-      description: Moves an APPROVED run to PAID once the bank disbursement has completed,
-        stamping every payslip's disbursed_at
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Mark a payroll run as paid
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/payslips:
-    get:
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: List a payroll run's payslips
-      tags:
-      - payroll-runs
-  /payroll-runs/{id}/submit:
-    post:
-      description: Moves a DRAFT run to PENDING_APPROVAL, freezing its payslips against
-        further adjustment
-      parameters:
-      - description: Payroll Run ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Submit a payroll run for approval
-      tags:
-      - payroll-runs
-  /payslips/{id}:
-    get:
-      parameters:
-      - description: Payslip ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Get a payslip
-      tags:
-      - payroll-payslips
-  /payslips/{id}/adjustments:
-    post:
-      consumes:
-      - application/json
-      description: Appends a one-off line item and recalculates totals; only permitted
-        while the owning payroll run is still DRAFT
-      parameters:
-      - description: Payslip ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Adjustment payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/service.AddPayslipAdjustmentDTO'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Add a bonus, overtime, or manual adjustment to a payslip
-      tags:
-      - payroll-payslips
   /ptm-appointments/{id}/status:
     patch:
       consumes:
@@ -2077,184 +1759,6 @@ paths:
       summary: Respond to a PTM appointment request
       tags:
       - academic-operations
-  /salary-structures:
-    get:
-      parameters:
-      - description: Filter by staff ID
-        in: query
-        name: staff_id
-        type: string
-      - description: Only return active structures
-        in: query
-        name: active_only
-        type: boolean
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: List salary structures
-      tags:
-      - payroll-salary-structures
-    post:
-      consumes:
-      - application/json
-      description: Creates the recurring base salary, allowances, and standing deductions
-        for a staff member; automatically deactivates any prior active structure for
-        the same staff member
-      parameters:
-      - description: Salary structure payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/service.CreateSalaryStructureDTO'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Define a staff member's salary structure
-      tags:
-      - payroll-salary-structures
-  /salary-structures/{id}:
-    delete:
-      parameters:
-      - description: Salary Structure ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Delete a salary structure
-      tags:
-      - payroll-salary-structures
-    get:
-      parameters:
-      - description: Salary Structure ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Get a salary structure
-      tags:
-      - payroll-salary-structures
-    put:
-      consumes:
-      - application/json
-      parameters:
-      - description: Salary Structure ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Salary structure payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/service.UpdateSalaryStructureDTO'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Update a salary structure
-      tags:
-      - payroll-salary-structures
   /staff:
     get:
       description: |-
@@ -2730,72 +2234,6 @@ paths:
       summary: Approve or reject a staff leave request
       tags:
       - staff
-  /staff/payslips:
-    get:
-      description: Lists the authenticated staff member's own payslips from APPROVED
-        or PAID payroll runs only
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: List my payslips
-      tags:
-      - payroll-self-service
-  /staff/payslips/{id}:
-    get:
-      description: Returns a single payslip of the authenticated staff member from
-        an APPROVED or PAID payroll run; any other payslip answers 404
-      parameters:
-      - description: Payslip ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.APIResponse'
-      security:
-      - BearerAuth: []
-      summary: Get one of my payslips
-      tags:
-      - payroll-self-service
   /staff/ptm-appointments:
     get:
       description: Teacher lists Parent-Teacher Meeting appointments requested with
