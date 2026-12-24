@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -59,10 +60,12 @@ func (h *MemberHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Student Guardians & Sibling Associations
 	router.Get("/students/:id/guardians", read, h.ListStudentGuardians)
 	router.Post("/students/:id/guardians", write, h.LinkGuardian)
+	router.Delete("/students/:id/guardians/:guardianId", write, h.UnlinkGuardian)
 	router.Get("/students/:id/siblings", read, h.GetStudentSiblings)
 	router.Post("/guardians", write, h.CreateGuardian)
 	router.Get("/guardians", read, h.ListGuardians)
 	router.Get("/guardians/:id", read, h.GetGuardian)
+	router.Put("/guardians/:id", write, h.UpdateGuardian)
 
 	// Student Progression & Promotions
 	router.Post("/students/:id/promote", write, h.PromoteStudent)
@@ -282,6 +285,10 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 	var body LinkGuardianUserRequest
 	if err := c.BodyParser(&body); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+	// A request missing the student, the email or the account is the caller's mistake, not ours.
+	if strings.TrimSpace(body.StudentID) == "" || strings.TrimSpace(body.Email) == "" || strings.TrimSpace(body.UserID) == "" {
+		return response.Error(c, fiber.StatusBadRequest, "student_id, email and user_id are required")
 	}
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)

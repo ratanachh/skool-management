@@ -86,8 +86,70 @@ func (s *MemberService) LinkGuardianToStudent(ctx context.Context, schoolID stri
 		if err := txRepo.LinkStudentGuardian(ctx, mapping); err != nil {
 			return err
 		}
+		// A student has one primary guardian: making this one primary demotes the others.
+		if dto.IsPrimary {
+			if err := txRepo.ClearOtherPrimaryGuardians(ctx, schoolID, studentID, dto.GuardianID); err != nil {
+				return err
+			}
+		}
 		return s.publish(ctx, tx, domain.EventGuardianLinked, schoolID, domain.GuardianLinkedPayload{
 			GuardianID: dto.GuardianID, StudentID: studentID, Relationship: dto.Relationship, IsPrimary: dto.IsPrimary,
+		})
+	})
+}
+
+// UpdateGuardian replaces the editable details of a guardian of schoolID; another school's guardian
+// is domain.ErrGuardianNotFound. The guardian's parent account and primary flag are never written,
+// so a parent registering during the edit keeps their login.
+func (s *MemberService) UpdateGuardian(ctx context.Context, schoolID string, guardianID string, dto UpdateGuardianDTO) (*domain.Guardian, error) {
+	current, err := s.repo.GetGuardian(ctx, schoolID, guardianID)
+	if err != nil {
+		return nil, err
+	}
+	updated := *current
+	updated.FirstName = strings.TrimSpace(dto.FirstName)
+	updated.LastName = strings.TrimSpace(dto.LastName)
+	updated.Relationship = strings.TrimSpace(dto.Relationship)
+	updated.Email = strings.TrimSpace(dto.Email)
+	updated.Phone = strings.TrimSpace(dto.Phone)
+	updated.Occupation = strings.TrimSpace(dto.Occupation)
+	updated.Address = strings.TrimSpace(dto.Address)
+	updated.EmergencyContact = dto.EmergencyContact
+	updated.UpdatedAt = time.Now()
+	if err := updated.Validate(); err != nil {
+		return nil, err
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		if err := txRepo.UpdateGuardianDetails(ctx, &updated); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventGuardianUpdated, schoolID, domain.GuardianUpdatedPayload{
+			GuardianID: updated.ID, FirstName: updated.FirstName, LastName: updated.LastName, Relationship: updated.Relationship,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+// UnlinkGuardianFromStudent removes a guardian from a student of schoolID. A parent account of the
+// guardian loses access to the student with the link, as every parent read resolves the children
+// from these links. A student or link that is not of the school is not found.
+func (s *MemberService) UnlinkGuardianFromStudent(ctx context.Context, schoolID string, studentID string, guardianID string) error {
+	if _, err := s.repo.GetStudent(ctx, schoolID, studentID); err != nil {
+		return err
+	}
+	guardian, err := s.repo.GetGuardian(ctx, schoolID, guardianID)
+	if err != nil {
+		return err
+	}
+	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		if err := txRepo.UnlinkStudentGuardian(ctx, schoolID, studentID, guardianID); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventGuardianUnlinked, schoolID, domain.GuardianUnlinkedPayload{
+			GuardianID: guardianID, StudentID: studentID, HadLogin: guardian.UserID != "",
 		})
 	})
 }

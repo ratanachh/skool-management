@@ -222,6 +222,52 @@ func (r *PostgresMemberRepository) ListStudentUserLinks(ctx context.Context, sch
 	return links, nil
 }
 
+// UpdateGuardianDetails saves a guardian's editable details within its school; another school's
+// guardian, or none, is ErrGuardianNotFound. user_id and is_primary are left as they are.
+func (r *PostgresMemberRepository) UpdateGuardianDetails(ctx context.Context, guardian *domain.Guardian) error {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE guardians
+		SET first_name = $3, last_name = $4, relationship = $5, email = $6, phone = $7,
+		    occupation = $8, address = $9, emergency_contact = $10, updated_at = NOW()
+		WHERE id = $1 AND school_id = $2`,
+		guardian.ID, guardian.SchoolID, guardian.FirstName, guardian.LastName, guardian.Relationship,
+		guardian.Email, guardian.Phone, guardian.Occupation, guardian.Address, guardian.EmergencyContact)
+	if err != nil {
+		return fmt.Errorf("failed to update guardian %s: %w", guardian.ID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrGuardianNotFound
+	}
+	return nil
+}
+
+// UnlinkStudentGuardian deletes the school's own link of the student and the guardian; a link of
+// another school, or none, is ErrGuardianNotFound.
+func (r *PostgresMemberRepository) UnlinkStudentGuardian(ctx context.Context, schoolID string, studentID string, guardianID string) error {
+	tag, err := r.db.Exec(ctx,
+		`DELETE FROM student_guardians WHERE school_id = $1 AND student_id = $2 AND guardian_id = $3`,
+		schoolID, studentID, guardianID)
+	if err != nil {
+		return fmt.Errorf("failed to unlink guardian %s from student %s: %w", guardianID, studentID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrGuardianNotFound
+	}
+	return nil
+}
+
+// ClearOtherPrimaryGuardians keeps keepGuardianID as the only primary guardian of the student.
+func (r *PostgresMemberRepository) ClearOtherPrimaryGuardians(ctx context.Context, schoolID string, studentID string, keepGuardianID string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE student_guardians SET is_primary = FALSE, updated_at = NOW()
+		WHERE school_id = $1 AND student_id = $2 AND guardian_id <> $3 AND is_primary`,
+		schoolID, studentID, keepGuardianID)
+	if err != nil {
+		return fmt.Errorf("failed to clear other primary guardians of student %s: %w", studentID, err)
+	}
+	return nil
+}
+
 func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
 	query := `
 		SELECT 

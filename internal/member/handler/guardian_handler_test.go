@@ -70,6 +70,17 @@ func TestGuardianRoutes_StatusCodes(t *testing.T) {
 		{name: "student cannot read a student's guardians", call: memberRequest{method: "GET", path: "/api/v1/students/std-a/guardians", role: "STUDENT", userID: "kc-student"}, wantStatus: 403},
 		{name: "parent cannot read siblings", call: memberRequest{method: "GET", path: "/api/v1/students/std-a/siblings", role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
 		{name: "no identity cannot list guardians", call: memberRequest{method: "GET", path: "/api/v1/guardians", userID: "none"}, wantStatus: 401},
+		{name: "admin edits a guardian", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim", body: `{"first_name":"Mai","last_name":"Lim","relationship":"MOTHER","phone":"+855-2"}`}, wantStatus: 200},
+		{name: "an edit without a last name", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim", body: `{"first_name":"Mai"}`}, wantStatus: 400, wantError: "guardian first name and last name are required"},
+		{name: "malformed edit body", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim", body: `{"first_name":`}, wantStatus: 400, wantError: "Invalid request payload"},
+		{name: "editing an unknown guardian", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-missing", body: `{"first_name":"A","last_name":"B"}`}, wantStatus: 404, wantError: "guardian profile not found"},
+		{name: "teacher cannot edit a guardian", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim", body: `{"first_name":"A","last_name":"B"}`, role: "TEACHER", userID: "kc-teacher"}, wantStatus: 403},
+		{name: "parent cannot edit a guardian", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim", body: `{"first_name":"A","last_name":"B"}`, role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
+		{name: "unlinking a guardian who is not linked", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-a/guardians/grd-missing"}, wantStatus: 404, wantError: "guardian profile not found"},
+		{name: "unlinking from an unknown student", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-missing/guardians/grd-lim"}, wantStatus: 404},
+		{name: "teacher cannot unlink a guardian", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-a/guardians/grd-lim", role: "TEACHER", userID: "kc-teacher"}, wantStatus: 403},
+		{name: "parent cannot unlink a guardian", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-a/guardians/grd-lim", role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
+		{name: "student cannot unlink a guardian", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-a/guardians/grd-lim", role: "STUDENT", userID: "kc-student"}, wantStatus: 403},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -286,4 +297,144 @@ func TestCreateGuardian_FailureStatuses(t *testing.T) {
 			wantStatus: fiber.StatusConflict, wantError: domain.ErrGuardianLoginTaken.Error()},
 	}, createFailureCases(valid)...)
 	assertCreateFailures(t, "/api/v1/guardians", tests)
+}
+
+func TestGuardianWrites_AnotherSchoolsRecordsAreNeverChanged(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	app := setupTestMemberApp(repo)
+
+	tests := []struct {
+		name string
+		call memberRequest
+	}{
+		{name: "editing another school's guardian", call: memberRequest{method: "PUT", path: "/api/v1/guardians/grd-far", body: `{"first_name":"Taken","last_name":"Over"}`}},
+		{name: "unlinking another school's link", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-x/guardians/grd-far"}},
+		{name: "unlinking another school's guardian from an own student", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-a/guardians/grd-far"}},
+		{name: "unlinking an own guardian from another school's student", call: memberRequest{method: "DELETE", path: "/api/v1/students/std-x/guardians/grd-lim"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, _ := doMemberCall(t, app, tt.call)
+			if status != fiber.StatusNotFound {
+				t.Fatalf("status = %d, want 404", status)
+			}
+		})
+	}
+	far, err := repo.GetGuardian(context.Background(), otherSchoolID, "grd-far")
+	if err != nil || far.FirstName != "Far" {
+		t.Fatalf("the other school's guardian changed: %+v, %v", far, err)
+	}
+	if _, ok := repo.links["std-x:grd-far"]; !ok {
+		t.Fatal("the other school's link was removed")
+	}
+}
+
+func TestUpdateGuardian_KeepsTheParentAccount(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	repo.guardians["grd-lim"].UserID = "kc-parent-mai"
+	app := setupTestMemberApp(repo)
+
+	status, body := doMemberCall(t, app, memberRequest{method: "PUT", path: "/api/v1/guardians/grd-lim",
+		body: `{"first_name":" Mai ","last_name":"Lim-Sok","relationship":"MOTHER","email":"mai.new@example.com","user_id":"kc-intruder"}`})
+	if status != fiber.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	got, _ := repo.GetGuardian(context.Background(), testSchoolID, "grd-lim")
+	if got.UserID != "kc-parent-mai" {
+		t.Errorf("user_id = %q, the parent account must be kept", got.UserID)
+	}
+	if got.FirstName != "Mai" || got.LastName != "Lim-Sok" || got.Email != "mai.new@example.com" || got.Relationship != "MOTHER" {
+		t.Errorf("guardian not updated: %+v", got)
+	}
+}
+
+func TestLinkGuardian_MakingOneGuardianPrimaryDemotesTheOthers(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	if err := repo.CreateGuardian(context.Background(), &domain.Guardian{ID: "grd-dad", SchoolID: testSchoolID, FirstName: "Dara", LastName: "Lim"}); err != nil {
+		t.Fatal(err)
+	}
+	repo.links["std-a:grd-lim"].IsPrimary = true
+	app := setupTestMemberApp(repo)
+
+	status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-dad","relationship":"FATHER","is_primary":true}`})
+	if status != fiber.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	if repo.links["std-a:grd-lim"].IsPrimary || !repo.links["std-a:grd-dad"].IsPrimary {
+		t.Fatalf("primary: mother %t, father %t; want only the father", repo.links["std-a:grd-lim"].IsPrimary, repo.links["std-a:grd-dad"].IsPrimary)
+	}
+}
+
+// Unlinking a guardian who has a parent login ends that parent's access to the child at once: the
+// parent's own child reads and the access check other services make both stop naming the child,
+// while the parent keeps a sibling who is still linked.
+func TestUnlinkGuardian_EndsTheParentsAccessToTheChild(t *testing.T) {
+	repo := newMockMemberRepository()
+	ctx := context.Background()
+	for _, st := range []*domain.Student{
+		{ID: "std-own-a", SchoolID: "school-own", FirstName: "Ana", LastName: "Lim", AdmissionNumber: "O-1", Status: domain.StudentStatusEnrolled},
+		{ID: "std-own-b", SchoolID: "school-own", FirstName: "Bo", LastName: "Lim", AdmissionNumber: "O-2", Status: domain.StudentStatusEnrolled},
+	} {
+		if err := repo.CreateStudent(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.CreateGuardian(ctx, &domain.Guardian{ID: "grd-own", SchoolID: "school-own", UserID: "kc-parent-own", FirstName: "Mai", LastName: "Lim"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []*domain.StudentGuardian{
+		{ID: "l-a", SchoolID: "school-own", StudentID: "std-own-a", GuardianID: "grd-own"},
+		{ID: "l-b", SchoolID: "school-own", StudentID: "std-own-b", GuardianID: "grd-own"},
+	} {
+		if err := repo.LinkStudentGuardian(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := setupMemberServiceApp(t, repo)
+	parentReads := func(studentID string) int {
+		status, _ := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/parent/children/" + studentID, tenantID: "school-own", userID: "kc-parent-own", role: "PARENT"})
+		return status
+	}
+	authorized := func() string {
+		_, body := callInternal(t, app, fiber.MethodGet, "/api/v1/internal/students/authorized?user_id=kc-parent-own", "assessment-service")
+		return body
+	}
+
+	if got := parentReads("std-own-a"); got != fiber.StatusOK {
+		t.Fatalf("before unlinking, the parent's read of the child = %d, want 200", got)
+	}
+	if body := authorized(); !strings.Contains(body, "std-own-a") {
+		t.Fatalf("before unlinking, the access check lacks the child: %s", body)
+	}
+
+	status, body := doMemberCall(t, app, memberRequest{method: "DELETE", path: "/api/v1/students/std-own-a/guardians/grd-own", tenantID: "school-own"})
+	if status != fiber.StatusOK {
+		t.Fatalf("unlink status = %d, body %s", status, body)
+	}
+
+	// 403 is what a parent gets for any child that is not theirs (GetMyChild).
+	if got := parentReads("std-own-a"); got != fiber.StatusForbidden {
+		t.Errorf("after unlinking, the parent's read of the child = %d, want 403", got)
+	}
+	if body := authorized(); strings.Contains(body, "std-own-a") || !strings.Contains(body, "std-own-b") {
+		t.Errorf("after unlinking, the access check must drop the child and keep the sibling: %s", body)
+	}
+	if got := parentReads("std-own-b"); got != fiber.StatusOK {
+		t.Errorf("the sibling still linked = %d, want 200", got)
+	}
+	_, children := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/parent/children", tenantID: "school-own", userID: "kc-parent-own", role: "PARENT"})
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(children, &list); err != nil {
+		t.Fatalf("children list: %v (%s)", err, children)
+	}
+	if len(list.Data) != 1 || list.Data[0].ID != "std-own-b" {
+		t.Errorf("the parent's children = %+v, want only std-own-b", list.Data)
+	}
 }

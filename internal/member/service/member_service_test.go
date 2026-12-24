@@ -440,6 +440,43 @@ func (m *mockMemberRepository) LinkStudentGuardian(ctx context.Context, mapping 
 	return nil
 }
 
+func (m *mockMemberRepository) UpdateGuardianDetails(_ context.Context, guardian *domain.Guardian) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stored, ok := m.guardians[guardian.ID]
+	if !ok || stored.SchoolID != guardian.SchoolID {
+		return domain.ErrGuardianNotFound
+	}
+	updated := *stored
+	updated.FirstName, updated.LastName, updated.Relationship = guardian.FirstName, guardian.LastName, guardian.Relationship
+	updated.Email, updated.Phone, updated.Occupation, updated.Address = guardian.Email, guardian.Phone, guardian.Occupation, guardian.Address
+	updated.EmergencyContact, updated.UpdatedAt = guardian.EmergencyContact, guardian.UpdatedAt
+	m.guardians[guardian.ID] = &updated
+	return nil
+}
+
+func (m *mockMemberRepository) UnlinkStudentGuardian(_ context.Context, schoolID string, studentID string, guardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := studentID + ":" + guardianID
+	if link, ok := m.links[key]; !ok || link.SchoolID != schoolID {
+		return domain.ErrGuardianNotFound
+	}
+	delete(m.links, key)
+	return nil
+}
+
+func (m *mockMemberRepository) ClearOtherPrimaryGuardians(_ context.Context, schoolID string, studentID string, keepGuardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, link := range m.links {
+		if link.SchoolID == schoolID && link.StudentID == studentID && link.GuardianID != keepGuardianID {
+			link.IsPrimary = false
+		}
+	}
+	return nil
+}
+
 func (m *mockMemberRepository) ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*domain.Guardian, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

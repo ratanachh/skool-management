@@ -93,3 +93,80 @@ func TestStudentUserLinks_LimitsAndSchool(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardianEdits_EmitTheirEventsAndKeepTheLogin(t *testing.T) {
+	ctx := context.Background()
+	setup := func(t *testing.T) (*service.MemberService, *mockMemberRepository, *mockOutboxAppender) {
+		t.Helper()
+		repo := newMockMemberRepository()
+		outboxMock := &mockOutboxAppender{}
+		if err := repo.CreateStudent(ctx, &domain.Student{ID: "std-1", SchoolID: testSchoolID, FirstName: "Ana", LastName: "Lim"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.CreateGuardian(ctx, &domain.Guardian{ID: "grd-1", SchoolID: testSchoolID, UserID: "kc-mai", FirstName: "Mai", LastName: "Lim"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{ID: "l-1", SchoolID: testSchoolID, StudentID: "std-1", GuardianID: "grd-1"}); err != nil {
+			t.Fatal(err)
+		}
+		return service.NewMemberService(repo, &mockTxRunner{repo: repo}, outboxMock), repo, outboxMock
+	}
+
+	t.Run("an edit emits member.guardian.updated.v1 and keeps the parent account", func(t *testing.T) {
+		svc, repo, outboxMock := setup(t)
+		got, err := svc.UpdateGuardian(ctx, testSchoolID, "grd-1", service.UpdateGuardianDTO{FirstName: " Mai ", LastName: "Sok", Relationship: "MOTHER", Phone: "+855-2"})
+		if err != nil {
+			t.Fatalf("UpdateGuardian() failed: %v", err)
+		}
+		stored, _ := repo.GetGuardian(ctx, testSchoolID, "grd-1")
+		if got.UserID != "kc-mai" || stored.UserID != "kc-mai" || stored.FirstName != "Mai" || stored.LastName != "Sok" || stored.Phone != "+855-2" {
+			t.Fatalf("stored guardian = %+v", stored)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventGuardianUpdated, func(payload domain.GuardianUpdatedPayload) {
+			if payload.GuardianID != "grd-1" || payload.LastName != "Sok" {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("an edit without a name is refused and emits nothing", func(t *testing.T) {
+		svc, _, outboxMock := setup(t)
+		if _, err := svc.UpdateGuardian(ctx, testSchoolID, "grd-1", service.UpdateGuardianDTO{FirstName: "Mai"}); !errors.Is(err, domain.ErrInvalidGuardianName) {
+			t.Fatalf("err = %v, want ErrInvalidGuardianName", err)
+		}
+		if len(outboxMock.events()) != 0 {
+			t.Fatal("a refused edit emitted an event")
+		}
+	})
+
+	t.Run("another school cannot edit or unlink the guardian", func(t *testing.T) {
+		svc, repo, _ := setup(t)
+		if _, err := svc.UpdateGuardian(ctx, otherSchoolID, "grd-1", service.UpdateGuardianDTO{FirstName: "A", LastName: "B"}); !errors.Is(err, domain.ErrGuardianNotFound) {
+			t.Fatalf("edit err = %v, want ErrGuardianNotFound", err)
+		}
+		if err := svc.UnlinkGuardianFromStudent(ctx, otherSchoolID, "std-1", "grd-1"); !errors.Is(err, domain.ErrStudentNotFound) {
+			t.Fatalf("unlink err = %v, want ErrStudentNotFound", err)
+		}
+		if _, ok := repo.links["std-1:grd-1"]; !ok {
+			t.Fatal("the link was removed by another school")
+		}
+	})
+
+	t.Run("an unlink emits member.guardian.unlinked.v1 saying the guardian had a login", func(t *testing.T) {
+		svc, repo, outboxMock := setup(t)
+		if err := svc.UnlinkGuardianFromStudent(ctx, testSchoolID, "std-1", "grd-1"); err != nil {
+			t.Fatalf("UnlinkGuardianFromStudent() failed: %v", err)
+		}
+		if _, ok := repo.links["std-1:grd-1"]; ok {
+			t.Fatal("the link is still there")
+		}
+		assertSingleEvent(t, outboxMock, domain.EventGuardianUnlinked, func(payload domain.GuardianUnlinkedPayload) {
+			if payload.GuardianID != "grd-1" || payload.StudentID != "std-1" || !payload.HadLogin {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+		if err := svc.UnlinkGuardianFromStudent(ctx, testSchoolID, "std-1", "grd-1"); !errors.Is(err, domain.ErrGuardianNotFound) {
+			t.Fatalf("second unlink err = %v, want ErrGuardianNotFound", err)
+		}
+	})
+}

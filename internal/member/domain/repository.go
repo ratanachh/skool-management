@@ -53,11 +53,19 @@ type MemberRepository interface {
 	CreateGuardian(ctx context.Context, guardian *Guardian) error
 	GetGuardian(ctx context.Context, schoolID string, id string) (*Guardian, error)
 	UpdateGuardian(ctx context.Context, guardian *Guardian) error
+	// UpdateGuardianDetails saves the editable details of a guardian of guardian.SchoolID; its login
+	// and primary flag are not written, so a parent registering at the same time keeps the login.
+	UpdateGuardianDetails(ctx context.Context, guardian *Guardian) error
 	ListGuardians(ctx context.Context, schoolID string, search string) ([]*Guardian, error)
 	// LinkStudentGuardian links a student and a guardian of mapping.SchoolID; if either is not
 	// of that school it stores nothing and returns ErrStudentNotFound or ErrGuardianNotFound.
 	LinkStudentGuardian(ctx context.Context, mapping *StudentGuardian) error
 	ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*Guardian, error)
+	// UnlinkStudentGuardian removes the link between a student and a guardian of schoolID; when the
+	// school has no such link it removes nothing and returns ErrGuardianNotFound.
+	UnlinkStudentGuardian(ctx context.Context, schoolID string, studentID string, guardianID string) error
+	// ClearOtherPrimaryGuardians marks every guardian of the student but keepGuardianID as not primary.
+	ClearOtherPrimaryGuardians(ctx context.Context, schoolID string, studentID string, keepGuardianID string) error
 	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
 	// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
 	ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*Guardian, error)

@@ -11,6 +11,7 @@ func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	adminGroup.Get("/students/table", h.AdminStudentsTable)
 	adminGroup.Get("/students/:id", h.AdminStudentDetail)
 	adminGroup.Post("/students", h.AdminCreateStudent)
+	h.setupAdminGuardiansRoutes(adminGroup)
 
 	adminGroup.Get("/teachers", h.AdminTeachers)
 	adminGroup.Get("/teachers/table", h.AdminTeachersTable)

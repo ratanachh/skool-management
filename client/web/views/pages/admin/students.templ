@@ -165,6 +165,7 @@ templ StudentDetail(page layouts.AdminContext, student domain.Student, names Cla
 					@detailRow(i18n.T(lang, "common.email"), orDash(student.GuardianEmail))
 					@detailRow(i18n.T(lang, "common.phone"), orDash(student.GuardianPhone))
 				</dl>
+				<a href={ templ.SafeURL(GuardiansPath(student.ID)) } data-testid="manage-guardians" class={ examSecondaryButton + " mt-4 inline-flex items-center" }>{ i18n.T(lang, "admin.guardians.manage") }</a>
 			}
 		</div>
 	}

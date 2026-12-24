@@ -1,0 +1,211 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Guardians is a student's guardians page (INC5-10): each guardian with relationship, phone, email,
+// primary flag and whether they have a parent login, the pupils sharing a guardian, and dialogs to
+// add, link, edit, make primary and unlink. Parents get a login only by registering themselves
+// (owner decision 017 Q6 (a)); the page shows who has one. The dialogs use the academicSetup
+// controller of app.js (open, close, focus trap), which is not tied to the academic page.
+templ Guardians(page layouts.AdminContext, data GuardiansData) {
+	{{ lang := page.Lang }}
+	{{ student := data.Student.FullName() }}
+	{{ base := GuardiansPath(data.Student.ID) }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.students"), "students", page) {
+		<div x-data="academicSetup" @keydown.escape.window="close" class="space-y-6">
+			@backLink(lang, "/admin/students/"+data.Student.ID)
+			@ui.PageHeader(guardianText(lang, "admin.guardians.title", "", student), i18n.T(lang, "admin.guardians.subtitle")) {
+				<div class="flex flex-wrap gap-2">
+					<button type="button" @click="open" data-modal="guardian-add" aria-haspopup="dialog" class={ primaryButtonClass + " " + examTouchButton }>{ i18n.T(lang, "admin.guardians.add") }</button>
+					<button type="button" @click="open" data-modal="guardian-link" aria-haspopup="dialog" class={ examSecondaryButton }>{ i18n.T(lang, "admin.guardians.linkExisting") }</button>
+				</div>
+			}
+			if data.Notice != "" {
+				<p role="status" data-notice={ data.Notice } class="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ i18n.T(lang, "admin.guardians.notice."+data.Notice) }</p>
+			}
+			<section aria-labelledby="guardians-heading" class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+				<h2 id="guardians-heading" class="px-4 sm:px-6 pt-5 text-base font-semibold text-white">{ i18n.T(lang, "admin.guardians.listTitle") }</h2>
+				<p class="px-4 sm:px-6 pt-1 text-sm text-zinc-400">{ i18n.T(lang, "admin.guardians.loginHint") }</p>
+				if data.GuardiansUnavailable {
+					@unavailableNotice(lang)
+				} else if len(data.Guardians) == 0 {
+					@emptyNotice(i18n.T(lang, "admin.guardians.empty"))
+				} else {
+					<div class="overflow-x-auto mt-3">
+						<table data-testid="guardians-table" class="w-full text-sm text-left">
+							<thead class="text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+								<tr>
+									<th scope="col" class="px-4 sm:px-6 py-3">{ i18n.T(lang, "common.name") }</th>
+									<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.form.guardianRelation") }</th>
+									<th scope="col" class="px-4 py-3">{ i18n.T(lang, "common.phone") }</th>
+									<th scope="col" class="px-4 py-3">{ i18n.T(lang, "common.email") }</th>
+									<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.guardians.login") }</th>
+									<th scope="col" class="px-4 sm:px-6 py-3 text-right">{ i18n.T(lang, "admin.guardians.actions") }</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-white/5">
+								for i, guardian := range data.Guardians {
+									<tr data-guardian={ guardian.ID }>
+										<td class="px-4 sm:px-6 py-3 text-white font-medium break-words">
+											{ guardian.FullName() }
+											if guardian.IsPrimary {
+												<span data-primary class="ml-2 inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300">{ i18n.T(lang, "admin.guardians.primary") }</span>
+											}
+										</td>
+										<td class="px-4 py-3 text-zinc-300">{ guardianRelationLabel(lang, guardian.Relationship) }</td>
+										<td class="px-4 py-3 text-zinc-300">{ orDash(guardian.Phone) }</td>
+										<td class="px-4 py-3 text-zinc-300 break-all">{ orDash(guardian.Email) }</td>
+										<td class="px-4 py-3">
+											if guardian.HasLogin() {
+												<span data-login="yes" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300">{ i18n.T(lang, "admin.guardians.hasLogin") }</span>
+											} else {
+												<span data-login="no" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-zinc-700/60 text-zinc-300">{ i18n.T(lang, "admin.guardians.noLogin") }</span>
+											}
+										</td>
+										<td class="px-4 sm:px-6 py-3">
+											<div class="flex flex-wrap justify-end gap-2">
+												@academicRowButton(lang, guardianModalID("edit", i), "admin.guardians.edit", guardian.FullName())
+												if !guardian.IsPrimary {
+													@academicRowButton(lang, guardianModalID("primary", i), "admin.guardians.makePrimary", guardian.FullName())
+												}
+												@academicRowButton(lang, guardianModalID("unlink", i), "admin.guardians.unlink", guardian.FullName())
+											</div>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+				<div class="pb-4"></div>
+			</section>
+			@ui.Card(i18n.T(lang, "admin.guardians.siblings"), "") {
+				if data.SiblingsUnavailable {
+					@unavailableNotice(lang)
+				} else if len(data.Siblings) == 0 {
+					@emptyNotice(i18n.T(lang, "admin.guardians.noSiblings"))
+				} else {
+					<ul data-testid="siblings" class="divide-y divide-white/5">
+						for _, sibling := range data.Siblings {
+							<li class="py-2.5 flex justify-between gap-4">
+								<a href={ templ.SafeURL("/admin/students/" + sibling.ID) } class="text-sm font-medium text-white hover:text-blue-300">{ sibling.FullName() }</a>
+								<span class="text-sm text-zinc-400">{ sibling.AdmissionNumber }</span>
+							</li>
+						}
+					</ul>
+				}
+			}
+			@academicModal("guardian-add", i18n.T(lang, "admin.guardians.addTitle")) {
+				@guardianForm(lang, "guardian-add", base, domain.Guardian{}, true)
+			}
+			@academicModal("guardian-link", i18n.T(lang, "admin.guardians.linkTitle")) {
+				@guardianLinkForm(lang, base, data)
+			}
+			for i, guardian := range data.Guardians {
+				{{ action := base + "/" + guardian.ID }}
+				@academicModal(guardianModalID("edit", i), i18n.T(lang, "admin.guardians.edit")+" – "+guardian.FullName()) {
+					@guardianForm(lang, guardianModalID("edit", i), action, guardian, false)
+				}
+				if !guardian.IsPrimary {
+					@academicModal(guardianModalID("primary", i), i18n.T(lang, "admin.guardians.makePrimary")+" – "+guardian.FullName()) {
+						@guardianConfirm(lang, action+"/primary", []string{guardianText(lang, "admin.guardians.primaryConfirm", guardian.FullName(), student)}, i18n.T(lang, "admin.guardians.makePrimary"))
+					}
+				}
+				@academicModal(guardianModalID("unlink", i), i18n.T(lang, "admin.guardians.unlink")+" – "+guardian.FullName()) {
+					@guardianConfirm(lang, action+"/unlink", unlinkQuestion(lang, guardian, student), i18n.T(lang, "admin.guardians.unlink"))
+				}
+			}
+		</div>
+	}
+}
+
+// guardianForm adds a guardian to the student (create) or edits one, starting from its saved values.
+templ guardianForm(lang string, id string, action string, saved domain.Guardian, create bool) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		<div data-form-error aria-live="polite"></div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			@guardianTextField(id+"-first", "first_name", i18n.T(lang, "admin.form.firstName"), "text", saved.FirstName, true)
+			@guardianTextField(id+"-last", "last_name", i18n.T(lang, "admin.form.lastName"), "text", saved.LastName, true)
+		</div>
+		@guardianRelationField(lang, id+"-relation", saved.Relationship)
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			@guardianTextField(id+"-phone", "phone", i18n.T(lang, "common.phone"), "tel", saved.Phone, false)
+			@guardianTextField(id+"-email", "email", i18n.T(lang, "common.email"), "email", saved.Email, false)
+		</div>
+		@guardianTextField(id+"-occupation", "occupation", i18n.T(lang, "admin.guardians.occupation"), "text", saved.Occupation, false)
+		@guardianTextField(id+"-address", "address", i18n.T(lang, "admin.form.address"), "text", saved.Address, false)
+		@guardianCheckbox(id+"-emergency", "emergency_contact", i18n.T(lang, "admin.guardians.emergencyContact"), saved.EmergencyContact)
+		if create {
+			@guardianCheckbox(id+"-primary", "is_primary", i18n.T(lang, "admin.guardians.primaryField"), false)
+		}
+		<p class="text-xs text-zinc-400">{ i18n.T(lang, "admin.guardians.emailHint") }</p>
+		@academicFormActions(lang, i18n.T(lang, "common.save"))
+	</form>
+}
+
+// guardianLinkForm links one of the school's guardians who is not yet the student's.
+templ guardianLinkForm(lang string, base string, data GuardiansData) {
+	<form action={ templ.SafeURL(base + "/link") } method="POST" hx-post={ base + "/link" } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		<div data-form-error aria-live="polite"></div>
+		if data.LinkableUnavailable {
+			@unavailableNotice(lang)
+		} else if len(data.Linkable) == 0 {
+			@emptyNotice(i18n.T(lang, "admin.guardians.noneToLink"))
+		} else {
+			<div>
+				<label for="guardian-link-id" class={ labelClass }>{ i18n.T(lang, "admin.guardians.guardian") }</label>
+				<select id="guardian-link-id" name="guardian_id" required class={ inputClass }>
+					<option value="">{ i18n.T(lang, "admin.guardians.pick") }</option>
+					for _, guardian := range data.Linkable {
+						<option value={ guardian.ID }>{ guardianOptionLabel(guardian) }</option>
+					}
+				</select>
+			</div>
+			@guardianRelationField(lang, "guardian-link-relation", "")
+			@guardianCheckbox("guardian-link-primary", "is_primary", i18n.T(lang, "admin.guardians.primaryField"), false)
+		}
+		@academicFormActions(lang, i18n.T(lang, "admin.guardians.link"))
+	</form>
+}
+
+// guardianConfirm asks before a guardian is made primary or unlinked. It has no field, so focus
+// starts on Cancel.
+templ guardianConfirm(lang string, action string, lines []string, submitLabel string) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		<div data-form-error aria-live="polite"></div>
+		for _, line := range lines {
+			<p class="text-sm text-zinc-300 break-words">{ line }</p>
+		}
+		@academicFormActions(lang, submitLabel)
+	</form>
+}
+
+templ guardianTextField(id string, name string, label string, inputType string, value string, required bool) {
+	<div>
+		<label for={ id } class={ labelClass }>{ label }</label>
+		<input id={ id } type={ inputType } name={ name } value={ value } required?={ required } maxlength="100" class={ inputClass }/>
+	</div>
+}
+
+templ guardianRelationField(lang string, id string, current string) {
+	<div>
+		<label for={ id } class={ labelClass }>{ i18n.T(lang, "admin.form.guardianRelation") }</label>
+		<select id={ id } name="relationship" class={ inputClass }>
+			for _, option := range withCurrent(guardianRelationOptions(lang), current) {
+				<option value={ option.Value } selected?={ option.Value == current }>{ option.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+templ guardianCheckbox(id string, name string, label string, checked bool) {
+	<label for={ id } class="flex items-center gap-2 text-sm text-zinc-300 min-h-[44px]">
+		<input id={ id } type="checkbox" name={ name } value="true" checked?={ checked } class="w-4 h-4 rounded border-white/10 bg-zinc-900"/>
+		{ label }
+	</label>
+}

@@ -163,3 +163,65 @@ func TestPostgresGuardianAccountLinks_WithTestcontainers(t *testing.T) {
 		}
 	})
 }
+
+// Unlinking a guardian with a parent account ends that account's access to the child at once, in the
+// real database: the parent's child list and the access check other services make both drop it.
+func TestPostgresGuardianUnlink_EndsTheParentsAccess_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresMemberRepository(pool)
+	if err != nil {
+		t.Fatalf("Failed to initialize repository: %v", err)
+	}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+
+	const school, other = "unlink-school", "unlink-other"
+	birth := time.Date(2014, 5, 6, 0, 0, 0, 0, time.UTC)
+	for _, s := range []*domain.Student{
+		{ID: "un-1", SchoolID: school, AdmissionNumber: "UN-1", FirstName: "Kid", LastName: "One", Gender: "M", DateOfBirth: &birth, GuardianName: "Sam", GuardianEmail: "sam@example.com", Status: domain.StudentStatusEnrolled},
+		{ID: "un-2", SchoolID: school, AdmissionNumber: "UN-2", FirstName: "Kid", LastName: "Two", Gender: "F", DateOfBirth: &birth, GuardianName: "Sam", GuardianEmail: "sam@example.com", Status: domain.StudentStatusEnrolled},
+	} {
+		if err := repo.CreateStudent(ctx, s); err != nil {
+			t.Fatalf("CreateStudent(%s): %v", s.ID, err)
+		}
+	}
+	if err := svc.LinkGuardianUser(ctx, school, "un-1", "sam@example.com", "idp-sam", "Sam", "Lim"); err != nil {
+		t.Fatalf("LinkGuardianUser: %v", err)
+	}
+	guardian, err := repo.GetGuardianByUserID(ctx, school, "idp-sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.LinkGuardianToStudent(ctx, school, "un-2", service.LinkGuardianDTO{GuardianID: guardian.ID, Relationship: "FATHER"}); err != nil {
+		t.Fatalf("LinkGuardianToStudent: %v", err)
+	}
+	if children, _ := svc.ListMyChildren(ctx, school, "idp-sam"); len(children) != 2 {
+		t.Fatalf("before unlinking the parent sees %d children, want 2", len(children))
+	}
+
+	if err := svc.UnlinkGuardianFromStudent(ctx, other, "un-1", guardian.ID); err == nil {
+		t.Fatal("another school unlinked the guardian")
+	}
+	if err := svc.UnlinkGuardianFromStudent(ctx, school, "un-1", guardian.ID); err != nil {
+		t.Fatalf("UnlinkGuardianFromStudent: %v", err)
+	}
+
+	children, err := svc.ListMyChildren(ctx, school, "idp-sam")
+	if err != nil || len(children) != 1 || children[0].ID != "un-2" {
+		t.Fatalf("after unlinking the parent sees %+v (%v), want only un-2", children, err)
+	}
+	authorized, err := svc.ResolveAuthorizedStudents(ctx, school, "idp-sam")
+	if err != nil {
+		t.Fatalf("ResolveAuthorizedStudents: %v", err)
+	}
+	for _, id := range authorized.StudentIDs {
+		if id == "un-1" {
+			t.Fatalf("the access check still grants the unlinked child: %v", authorized)
+		}
+	}
+}

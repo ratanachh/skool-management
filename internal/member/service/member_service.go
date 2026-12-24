@@ -165,6 +165,19 @@ type LinkGuardianDTO struct {
 	IsPrimary    bool   `json:"is_primary"`
 }
 
+// UpdateGuardianDTO is the full set of a guardian's editable details; a parent account linked to
+// the guardian is not one of them.
+type UpdateGuardianDTO struct {
+	FirstName        string `json:"first_name"`
+	LastName         string `json:"last_name"`
+	Relationship     string `json:"relationship"` // FATHER, MOTHER, LEGAL_GUARDIAN
+	Email            string `json:"email,omitempty"`
+	Phone            string `json:"phone,omitempty"`
+	Occupation       string `json:"occupation,omitempty"`
+	Address          string `json:"address,omitempty"`
+	EmergencyContact bool   `json:"emergency_contact"`
+}
+
 type AdmitStudentDTO struct {
 	AdmissionNumber  string               `json:"admission_number,omitempty"`
 	AcademicYearID   string               `json:"academic_year_id,omitempty"`
@@ -369,6 +382,9 @@ const (
 	seededGuardianID    = "gdn-mary"
 	seededStudentEmail  = "alex.morgan@student.greenwood.edu"
 	seededGuardianEmail = "mary.morgan@gmail.com"
+	// seededFatherID is the seeded student's second guardian, who has no login, so the guardians
+	// page shows both a guardian with a parent login and one without.
+	seededFatherID = "gdn-david"
 	// legacySeedClassID is the placeholder class ID older seeds gave the seeded student; it
 	// matches no academic class, so a later run replaces it with placement.
 	legacySeedClassID = "cls-g10"
@@ -442,6 +458,32 @@ func (s *MemberService) linkSeededFamily(ctx context.Context, schoolID string, u
 		if err := s.repo.UpdateGuardian(ctx, guardian); err != nil {
 			return fmt.Errorf("link the seeded guardian to their login: %w", err)
 		}
+	}
+	return s.seedSecondGuardian(ctx, schoolID, student.ID)
+}
+
+// seedSecondGuardian adds the seeded student's father, without a login, once: when his record is
+// already there nothing is written, so an admin's later edit or unlink is never undone.
+func (s *MemberService) seedSecondGuardian(ctx context.Context, schoolID string, studentID string) error {
+	if _, err := s.repo.GetGuardian(ctx, schoolID, seededFatherID); !errors.Is(err, domain.ErrGuardianNotFound) {
+		if err != nil {
+			return fmt.Errorf("load the seeded second guardian: %w", err)
+		}
+		return nil
+	}
+	now := time.Now()
+	father := &domain.Guardian{
+		ID: seededFatherID, SchoolID: schoolID, FirstName: "David", LastName: "Morgan",
+		Relationship: "FATHER", Phone: "+1-555-0193", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.repo.CreateGuardian(ctx, father); err != nil {
+		return fmt.Errorf("create the seeded second guardian: %w", err)
+	}
+	if err := s.repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{
+		ID: uuid.New().String(), SchoolID: schoolID, StudentID: studentID, GuardianID: father.ID,
+		Relationship: father.Relationship, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		return fmt.Errorf("link the seeded second guardian to the seeded student: %w", err)
 	}
 	return nil
 }

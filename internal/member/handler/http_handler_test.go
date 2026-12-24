@@ -453,6 +453,43 @@ func (m *mockMemberRepository) LinkStudentGuardian(ctx context.Context, mapping 
 	return nil
 }
 
+func (m *mockMemberRepository) UpdateGuardianDetails(_ context.Context, guardian *domain.Guardian) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stored, ok := m.guardians[guardian.ID]
+	if !ok || stored.SchoolID != guardian.SchoolID {
+		return domain.ErrGuardianNotFound
+	}
+	updated := *stored
+	updated.FirstName, updated.LastName, updated.Relationship = guardian.FirstName, guardian.LastName, guardian.Relationship
+	updated.Email, updated.Phone, updated.Occupation, updated.Address = guardian.Email, guardian.Phone, guardian.Occupation, guardian.Address
+	updated.EmergencyContact, updated.UpdatedAt = guardian.EmergencyContact, guardian.UpdatedAt
+	m.guardians[guardian.ID] = &updated
+	return nil
+}
+
+func (m *mockMemberRepository) UnlinkStudentGuardian(_ context.Context, schoolID string, studentID string, guardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := studentID + ":" + guardianID
+	if link, ok := m.links[key]; !ok || link.SchoolID != schoolID {
+		return domain.ErrGuardianNotFound
+	}
+	delete(m.links, key)
+	return nil
+}
+
+func (m *mockMemberRepository) ClearOtherPrimaryGuardians(_ context.Context, schoolID string, studentID string, keepGuardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, link := range m.links {
+		if link.SchoolID == schoolID && link.StudentID == studentID && link.GuardianID != keepGuardianID {
+			link.IsPrimary = false
+		}
+	}
+	return nil
+}
+
 func (m *mockMemberRepository) ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*domain.Guardian, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1659,6 +1696,29 @@ func assertCreateFailures(t *testing.T, path string, tests []createFailureCase) 
 			_ = json.Unmarshal(body, &answer)
 			if status != tt.wantStatus || answer.Error != tt.wantError {
 				t.Errorf("POST %s = %d %q, want %d %q (body %s)", path, status, answer.Error, tt.wantStatus, tt.wantError, body)
+			}
+		})
+	}
+}
+
+func TestLinkGuardianUser_IncompleteRequestIsBadRequest(t *testing.T) {
+	app := setupMemberServiceApp(t, newMockMemberRepository())
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty body", body: ""},
+		{name: "empty object", body: `{}`},
+		{name: "no account", body: `{"student_id":"std-1","email":"mai@example.com"}`},
+		{name: "no email", body: `{"student_id":"std-1","user_id":"kc-1"}`},
+		{name: "no student", body: `{"email":"mai@example.com","user_id":"kc-1"}`},
+		{name: "blank fields", body: `{"student_id":" ","email":" ","user_id":" "}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := postInternal(t, app, "/api/v1/internal/guardians/link-user", "auth-service", tt.body)
+			if status != fiber.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %s)", status, body)
 			}
 		})
 	}
