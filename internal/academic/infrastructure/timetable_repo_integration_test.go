@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
@@ -399,5 +400,68 @@ func TestPeriodWrites_RefuseOverlapAndPeriodsWithLessons(t *testing.T) {
 	status, answer, err = s.request(http.MethodDelete, "b", "SCHOOL_ADMIN", "/timetable/periods/a-period", nil)
 	if err != nil || status != http.StatusNotFound {
 		t.Errorf("school B deleting school A's period = %d %s (%v), want 404", status, answer, err)
+	}
+}
+
+// A rename that starts while another admin's move of the same period is still open must apply to the
+// moved row: it may not put the old times back once a third write has taken the freed time, which
+// would leave two overlapping periods. The open transaction stands in for the move: it holds the
+// periods lock, moves P2 and creates Z at P2's old time, and commits once the rename is waiting.
+func TestUpdatePeriod_RenameRacingAMoveKeepsTheMovedTimes(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-2', 'a', 'P2', 2, '09:00', '10:00', 'ALL')`)
+
+	move, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = move.Rollback(ctx) }()
+	for _, sql := range []string{
+		`SELECT pg_advisory_xact_lock(hashtextextended('academic.' || 'timetable:periods' || ':' || 'a', 0))`,
+		`UPDATE timetable_periods SET start_time = '11:30', end_time = '12:30' WHERE id = 'a-period-2'`,
+		`INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+			VALUES ('a-period-z', 'a', 'Z', 3, '09:00', '10:00', 'ALL')`,
+	} {
+		if _, err := move.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	renamed := make(chan answer, 1)
+	go func() {
+		st, body, err := s.request(http.MethodPut, "a", "SCHOOL_ADMIN", "/timetable/periods/a-period-2", map[string]any{"name": "P2-renamed"})
+		renamed <- answer{st, body, err}
+	}()
+	// The rename waits on the open move (for the periods lock with the fix, for the row without it).
+	deadline := time.Now().Add(10 * time.Second)
+	for s.count(t, `SELECT count(*) FROM pg_locks WHERE NOT granted`) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the rename never waited for the open move")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := move.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	got := <-renamed
+	if got.err != nil || got.status != http.StatusOK {
+		t.Fatalf("rename = %d %s (%v), want 200", got.status, got.body, got.err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods
+		WHERE id = 'a-period-2' AND name = 'P2-renamed' AND start_time = '11:30' AND end_time = '12:30'`); n != 1 {
+		t.Error("the rename did not keep the moved times 11:30-12:30")
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods p JOIN timetable_periods q
+		ON p.school_id = q.school_id AND p.id < q.id AND p.start_time < q.end_time AND q.start_time < p.end_time
+		WHERE p.school_id = 'a'`); n != 0 {
+		t.Errorf("%d pairs of overlapping periods in school A after the race, want 0", n)
 	}
 }

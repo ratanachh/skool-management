@@ -215,9 +215,9 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 	}
 }
 
-// UpdatePeriod takes the day locks of a period change up front, sorted and de-duplicated, so two
-// concurrent period edits always lock shared days in the same order.
-func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
+// Every period edit takes the periods key first, before it reads the period; a time or day change
+// then takes every day key, sorted, so period writes and bookings never lock keys in opposite orders.
+func TestUpdatePeriod_LocksThePeriodsKeyFirstAndEveryDayOnATimeChange(t *testing.T) {
 	t.Parallel()
 	const schoolID = "school-locks"
 	tests := []struct {
@@ -226,19 +226,24 @@ func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "time change locks the period's day, every booked day once and the periods key, sorted",
+			name: "time change locks the periods key, then every day sorted",
 			dto:  service.UpdatePeriodDTO{StartTime: "08:05", EndTime: "08:55"},
-			want: []string{"timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods"},
+			want: []string{"timetable:periods", "timetable:FRIDAY", "timetable:MONDAY", "timetable:SATURDAY", "timetable:SUNDAY", "timetable:THURSDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
 		},
 		{
-			name: "day change locks the new day with the booked days and the periods key, sorted",
+			name: "day change locks the periods key, then every day sorted",
 			dto:  service.UpdatePeriodDTO{DayOfWeek: domain.DayFriday},
-			want: []string{"timetable:FRIDAY", "timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods"},
+			want: []string{"timetable:periods", "timetable:FRIDAY", "timetable:MONDAY", "timetable:SATURDAY", "timetable:SUNDAY", "timetable:THURSDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
 		},
 		{
-			name: "rename only takes no lock",
+			name: "rename takes the periods key only",
 			dto:  service.UpdatePeriodDTO{Name: "Renamed"},
-			want: nil,
+			want: []string{"timetable:periods"},
+		},
+		{
+			name: "edit that changes nothing still reads under the periods key",
+			dto:  service.UpdatePeriodDTO{Name: "P1"},
+			want: []string{"timetable:periods"},
 		},
 	}
 	for _, tt := range tests {
@@ -482,8 +487,44 @@ func TestPeriodWrites_RefuseOverlappingPeriods(t *testing.T) {
 	}
 }
 
+// A period write that cannot list the period's lessons fails with the cause wrapped and changes nothing.
+func TestPeriodWrites_FailWhenTheLessonsCannotBeListed(t *testing.T) {
+	t.Parallel()
+	const schoolID = "school-list-err"
+	cause := errors.New("db down")
+	tests := []struct {
+		name  string
+		write func(svc *service.AcademicService) error
+	}{
+		{name: "delete", write: func(svc *service.AcademicService) error {
+			return svc.DeletePeriod(context.Background(), schoolID, "actor-1", "p1")
+		}},
+		{name: "time change", write: func(svc *service.AcademicService) error {
+			_, err := svc.UpdatePeriod(context.Background(), schoolID, "actor-1", "p1", service.UpdatePeriodDTO{StartTime: "08:10"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			repo.periods["p1"] = &domain.TimetablePeriod{
+				ID: "p1", SchoolID: schoolID, Name: "P1", PeriodNumber: 1,
+				StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayMonday,
+			}
+			repo.listSlotsErr = cause
+			if err := tt.write(newAcademicServiceForTest(repo)); !errors.Is(err, cause) {
+				t.Fatalf("err = %v, want the list error wrapped", err)
+			}
+			if p := repo.periods["p1"]; p == nil || p.StartTime != "08:00" {
+				t.Errorf("period after the failed write = %+v, want it unchanged", p)
+			}
+		})
+	}
+}
+
 // A period with booked lessons is not deleted: the refusal counts them and the period stays. The
-// delete holds every day lock and the periods lock, sorted, so no booking starts meanwhile.
+// delete holds the periods lock and then every day lock, so no booking starts meanwhile.
 func TestDeletePeriod_RefusesAPeriodWithLessons(t *testing.T) {
 	t.Parallel()
 	const schoolID = "school-delete"
@@ -529,8 +570,8 @@ func TestDeletePeriod_RefusesAPeriodWithLessons(t *testing.T) {
 				}
 			}
 			want := []string{
-				"timetable:FRIDAY", "timetable:MONDAY", "timetable:SATURDAY", "timetable:SUNDAY",
-				"timetable:THURSDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods",
+				"timetable:periods", "timetable:FRIDAY", "timetable:MONDAY", "timetable:SATURDAY",
+				"timetable:SUNDAY", "timetable:THURSDAY", "timetable:TUESDAY", "timetable:WEDNESDAY",
 			}
 			if !slices.Equal(repo.lockedKeys, want) {
 				t.Errorf("locked %v, want %v", repo.lockedKeys, want)
