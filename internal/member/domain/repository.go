@@ -53,11 +53,24 @@ type MemberRepository interface {
 	CreateGuardian(ctx context.Context, guardian *Guardian) error
 	GetGuardian(ctx context.Context, schoolID string, id string) (*Guardian, error)
 	UpdateGuardian(ctx context.Context, guardian *Guardian) error
+	// UpdateGuardianDetails saves the editable details of a guardian of guardian.SchoolID; its login
+	// and primary flag are not written, so a parent registering at the same time keeps the login.
+	UpdateGuardianDetails(ctx context.Context, guardian *Guardian) error
 	ListGuardians(ctx context.Context, schoolID string, search string) ([]*Guardian, error)
 	// LinkStudentGuardian links a student and a guardian of mapping.SchoolID; if either is not
 	// of that school it stores nothing and returns ErrStudentNotFound or ErrGuardianNotFound.
 	LinkStudentGuardian(ctx context.Context, mapping *StudentGuardian) error
 	ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*Guardian, error)
+	// UnlinkStudentGuardian removes the link between a student and a guardian of schoolID; when the
+	// school has no such link it removes nothing and returns ErrGuardianNotFound. It also closes the
+	// student's guardian claim, see GuardianClaimClosed.
+	UnlinkStudentGuardian(ctx context.Context, schoolID string, studentID string, guardianID string) error
+	// GuardianClaimClosed reports whether an admin has ever unlinked a guardian from the student of
+	// schoolID, so that the contact on the student record no longer lets a parent register. In a
+	// transaction the answer holds until it ends: an unlink waits for it.
+	GuardianClaimClosed(ctx context.Context, schoolID string, studentID string) (bool, error)
+	// ClearOtherPrimaryGuardians marks every guardian of the student but keepGuardianID as not primary.
+	ClearOtherPrimaryGuardians(ctx context.Context, schoolID string, studentID string, keepGuardianID string) error
 	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
 	// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
 	ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*Guardian, error)

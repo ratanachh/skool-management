@@ -219,6 +219,14 @@ func TestSyncInitialStaffAndStudentsLinksTheSeededFamily(t *testing.T) {
 		if err != nil || len(children) != 1 || children[0].ID != "std-alex" {
 			t.Fatalf("children of the seeded guardian = %d (err: %v); want std-alex only", len(children), err)
 		}
+		// The student's second guardian has no login, so the guardians page shows both kinds.
+		guardians, err := repo.ListStudentGuardians(ctx, schoolID, "std-alex")
+		if err != nil || len(guardians) != 2 {
+			t.Fatalf("guardians of the seeded student = %d (err: %v); want 2", len(guardians), err)
+		}
+		if guardians[0].ID != guardian.ID || !guardians[0].IsPrimary || guardians[1].UserID != "" || guardians[1].IsPrimary {
+			t.Errorf("seeded guardians = %+v, %+v; want the primary mother with a login, then the father without", guardians[0], guardians[1])
+		}
 	}
 
 	t.Run("an empty school is seeded with the family linked", func(t *testing.T) {
@@ -232,8 +240,29 @@ func TestSyncInitialStaffAndStudentsLinksTheSeededFamily(t *testing.T) {
 		}
 		checkFamily(t, repo)
 		guardians, err := repo.ListGuardians(ctx, schoolID, "")
-		if err != nil || len(guardians) != 1 {
-			t.Errorf("guardians after a second run = %d (err: %v); want 1", len(guardians), err)
+		if err != nil || len(guardians) != 2 {
+			t.Errorf("guardians after a second run = %d (err: %v); want 2", len(guardians), err)
+		}
+	})
+
+	t.Run("a guardian the admin unlinked stays unlinked on a later run", func(t *testing.T) {
+		svc, repo := newService(t)
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatal(err)
+		}
+		for _, guardianID := range []string{"gdn-mary", "gdn-david"} {
+			if err := svc.UnlinkGuardianFromStudent(ctx, schoolID, "std-alex", guardianID); err != nil {
+				t.Fatalf("UnlinkGuardianFromStudent(%s): %v", guardianID, err)
+			}
+		}
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatal(err)
+		}
+		if guardians, _ := repo.ListStudentGuardians(ctx, schoolID, "std-alex"); len(guardians) != 0 {
+			t.Errorf("the seed linked %d guardians again; an unlink must last", len(guardians))
+		}
+		if children, _ := svc.ListMyChildren(ctx, schoolID, "user-mary"); len(children) != 0 {
+			t.Errorf("the unlinked parent sees %+v after a restart", children)
 		}
 	})
 

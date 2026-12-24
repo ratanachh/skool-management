@@ -131,10 +131,10 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		if student != place+" user-alex" {
 			t.Errorf("seeded student = %q, want %q", student, place+" user-alex")
 		}
-		family := queryString(memberURL, `SELECT g.user_id || '>' || sg.student_id FROM guardians g
-			JOIN student_guardians sg ON sg.guardian_id = g.id WHERE g.school_id = $1`)
-		if family != "user-mary>std-alex" {
-			t.Errorf("seeded guardian = %q, want user-mary>std-alex", family)
+		family := queryString(memberURL, `SELECT string_agg(COALESCE(g.user_id, '-') || '>' || sg.student_id, ',' ORDER BY g.id)
+			FROM guardians g JOIN student_guardians sg ON sg.guardian_id = g.id WHERE g.school_id = $1`)
+		if family != "->std-alex,user-mary>std-alex" {
+			t.Errorf("seeded guardians = %q, want the father without a login and Mary with hers, both of std-alex", family)
 		}
 	})
 	t.Run("running it again changes nothing", func(t *testing.T) {

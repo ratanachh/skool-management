@@ -104,6 +104,7 @@ type mockMemberRepository struct {
 	students        map[string]*domain.Student
 	guardians       map[string]*domain.Guardian
 	links           map[string]*domain.StudentGuardian
+	closedClaims    map[string]bool
 	progressions    []*domain.StudentProgression
 	leaveRequests   map[string]*domain.StudentLeaveRequest
 	ptmAppointments map[string]*domain.PTMAppointment
@@ -117,6 +118,7 @@ func newMockMemberRepository() *mockMemberRepository {
 		students:        make(map[string]*domain.Student),
 		guardians:       make(map[string]*domain.Guardian),
 		links:           make(map[string]*domain.StudentGuardian),
+		closedClaims:    make(map[string]bool),
 		leaveRequests:   make(map[string]*domain.StudentLeaveRequest),
 		ptmAppointments: make(map[string]*domain.PTMAppointment),
 	}
@@ -437,6 +439,53 @@ func (m *mockMemberRepository) LinkStudentGuardian(ctx context.Context, mapping 
 	stored.ID, stored.SchoolID = strings.Clone(mapping.ID), strings.Clone(mapping.SchoolID)
 	stored.StudentID, stored.GuardianID = strings.Clone(mapping.StudentID), strings.Clone(mapping.GuardianID)
 	m.links[key] = &stored
+	return nil
+}
+
+func (m *mockMemberRepository) UpdateGuardianDetails(_ context.Context, guardian *domain.Guardian) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stored, ok := m.guardians[guardian.ID]
+	if !ok || stored.SchoolID != guardian.SchoolID {
+		return domain.ErrGuardianNotFound
+	}
+	updated := *stored
+	updated.FirstName, updated.LastName, updated.Relationship = guardian.FirstName, guardian.LastName, guardian.Relationship
+	updated.Email, updated.Phone, updated.Occupation, updated.Address = guardian.Email, guardian.Phone, guardian.Occupation, guardian.Address
+	updated.EmergencyContact, updated.UpdatedAt = guardian.EmergencyContact, guardian.UpdatedAt
+	m.guardians[guardian.ID] = &updated
+	return nil
+}
+
+func (m *mockMemberRepository) UnlinkStudentGuardian(_ context.Context, schoolID string, studentID string, guardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := studentID + ":" + guardianID
+	if link, ok := m.links[key]; !ok || link.SchoolID != schoolID {
+		return domain.ErrGuardianNotFound
+	}
+	delete(m.links, key)
+	m.closedClaims[strings.Clone(studentID)] = true
+	return nil
+}
+
+func (m *mockMemberRepository) GuardianClaimClosed(_ context.Context, schoolID string, studentID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if st, ok := m.students[studentID]; !ok || st.SchoolID != schoolID {
+		return false, domain.ErrStudentNotFound
+	}
+	return m.closedClaims[studentID], nil
+}
+
+func (m *mockMemberRepository) ClearOtherPrimaryGuardians(_ context.Context, schoolID string, studentID string, keepGuardianID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, link := range m.links {
+		if link.SchoolID == schoolID && link.StudentID == studentID && link.GuardianID != keepGuardianID {
+			link.IsPrimary = false
+		}
+	}
 	return nil
 }
 

@@ -15,6 +15,8 @@ const (
 	EventStaffReviewCreated  = "member.staff.review.created.v1"
 	EventGuardianCreated     = "member.guardian.created.v1"
 	EventGuardianLinked      = "member.guardian.linked.v1"
+	EventGuardianUpdated     = "member.guardian.updated.v1"
+	EventGuardianUnlinked    = "member.guardian.unlinked.v1"
 	EventStudentEnrolled     = "member.student.enrolled.v1"
 	EventStudentUpdated      = "member.student.updated.v1"
 	EventStudentPromoted     = "member.student.promoted.v1"
@@ -101,6 +103,22 @@ type GuardianLinkedPayload struct {
 	StudentID    string `json:"student_id"`
 	Relationship string `json:"relationship"`
 	IsPrimary    bool   `json:"is_primary"`
+}
+
+// GuardianUpdatedPayload backs EventGuardianUpdated.
+type GuardianUpdatedPayload struct {
+	GuardianID   string `json:"guardian_id"`
+	FirstName    string `json:"first_name"`
+	LastName     string `json:"last_name"`
+	Relationship string `json:"relationship"`
+}
+
+// GuardianUnlinkedPayload backs EventGuardianUnlinked. HadLogin says the guardian had a parent
+// account, whose access to the student ended with the link.
+type GuardianUnlinkedPayload struct {
+	GuardianID string `json:"guardian_id"`
+	StudentID  string `json:"student_id"`
+	HadLogin   bool   `json:"had_login"`
 }
 
 // StudentEnrolledPayload backs EventStudentEnrolled.

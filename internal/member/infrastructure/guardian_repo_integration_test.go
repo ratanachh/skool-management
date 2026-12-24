@@ -262,3 +262,109 @@ func TestPostgresGuardianRepository_StudentUserLinksStayInTheSchool(t *testing.T
 		t.Errorf("school B asking for a school A student = %+v, %v; want nothing", other, err)
 	}
 }
+
+func TestPostgresGuardianRepository_UnlinkAndPrimaryStayInTheSchool(t *testing.T) {
+	repo, _ := newMemberRepoAndPool(t)
+	ctx := context.Background()
+	const schoolA, schoolB = "unl-school-a", "unl-school-b"
+	addGuardian(t, repo, "u-mom", schoolA, "parent-u-mom", "Lim")
+	addGuardian(t, repo, "u-dad", schoolA, "", "Lim")
+	addGuardian(t, repo, "u-far", schoolB, "parent-u-far", "Far")
+	addBareStudent(t, repo, "us-a1", schoolA, "c1")
+	addBareStudent(t, repo, "us-a2", schoolA, "c1")
+	addBareStudent(t, repo, "us-b1", schoolB, "c1")
+	linkGuardian(t, repo, "ul-mom-1", schoolA, "us-a1", "u-mom")
+	linkGuardian(t, repo, "ul-mom-2", schoolA, "us-a2", "u-mom")
+	linkGuardian(t, repo, "ul-far", schoolB, "us-b1", "u-far")
+	now := time.Now()
+	if err := repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{ID: "ul-dad-1", SchoolID: schoolA, StudentID: "us-a1", GuardianID: "u-dad", Relationship: "FATHER", IsPrimary: true, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("another school cannot unlink a link", func(t *testing.T) {
+		if err := repo.UnlinkStudentGuardian(ctx, schoolA, "us-b1", "u-far"); !errors.Is(err, domain.ErrGuardianNotFound) {
+			t.Fatalf("err = %v, want ErrGuardianNotFound", err)
+		}
+		if guardians, _ := repo.ListStudentGuardians(ctx, schoolB, "us-b1"); len(guardians) != 1 {
+			t.Fatalf("school B's link is gone: %v", guardians)
+		}
+	})
+
+	t.Run("another school cannot change who is primary", func(t *testing.T) {
+		if err := repo.ClearOtherPrimaryGuardians(ctx, schoolB, "us-a1", "none"); err != nil {
+			t.Fatal(err)
+		}
+		guardians, _ := repo.ListStudentGuardians(ctx, schoolA, "us-a1")
+		if len(guardians) != 2 || guardians[0].ID != "u-dad" || !guardians[0].IsPrimary {
+			t.Fatalf("the father must still be primary: %+v", guardians)
+		}
+	})
+
+	t.Run("clearing keeps only the named guardian primary for that student", func(t *testing.T) {
+		if err := repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{ID: "ul-mom-1b", SchoolID: schoolA, StudentID: "us-a1", GuardianID: "u-mom", Relationship: "MOTHER", IsPrimary: true, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.ClearOtherPrimaryGuardians(ctx, schoolA, "us-a1", "u-mom"); err != nil {
+			t.Fatal(err)
+		}
+		guardians, _ := repo.ListStudentGuardians(ctx, schoolA, "us-a1")
+		primary := map[string]bool{}
+		for _, g := range guardians {
+			primary[g.ID] = g.IsPrimary
+		}
+		if !primary["u-mom"] || primary["u-dad"] {
+			t.Fatalf("primary = %v, want only the mother", primary)
+		}
+	})
+
+	t.Run("unlinking ends the parent's link to that child only", func(t *testing.T) {
+		if err := repo.UnlinkStudentGuardian(ctx, schoolA, "us-a1", "u-mom"); err != nil {
+			t.Fatalf("UnlinkStudentGuardian() failed: %v", err)
+		}
+		children, err := repo.ListGuardianStudents(ctx, schoolA, "u-mom")
+		if err != nil || len(children) != 1 || children[0].ID != "us-a2" {
+			t.Fatalf("children = %v (%v), want only us-a2", children, err)
+		}
+		if err := repo.UnlinkStudentGuardian(ctx, schoolA, "us-a1", "u-mom"); !errors.Is(err, domain.ErrGuardianNotFound) {
+			t.Fatalf("second unlink err = %v, want ErrGuardianNotFound", err)
+		}
+		if _, err := repo.GetGuardian(ctx, schoolA, "u-mom"); err != nil {
+			t.Fatalf("the guardian record must stay: %v", err)
+		}
+	})
+}
+
+func TestPostgresGuardianRepository_DetailsUpdateKeepsTheLoginAndTheSchool(t *testing.T) {
+	repo, _ := newMemberRepoAndPool(t)
+	ctx := context.Background()
+	const schoolA, schoolB = "det-school-a", "det-school-b"
+	addGuardian(t, repo, "d-a", schoolA, "", "Lim")
+	addGuardian(t, repo, "d-b", schoolB, "parent-d-b", "Far")
+
+	// A parent registers after the admin opened the edit: the login lands between read and write.
+	read, err := repo.GetGuardian(ctx, schoolA, "d-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := *read
+	registered.UserID = "parent-d-a"
+	if err := repo.UpdateGuardian(ctx, &registered); err != nil {
+		t.Fatal(err)
+	}
+	read.LastName, read.Phone, read.UserID = "Lim-Sok", "+855-77", ""
+	if err := repo.UpdateGuardianDetails(ctx, read); err != nil {
+		t.Fatalf("UpdateGuardianDetails() failed: %v", err)
+	}
+	got, err := repo.GetGuardian(ctx, schoolA, "d-a")
+	if err != nil || got.LastName != "Lim-Sok" || got.Phone != "+855-77" || got.UserID != "parent-d-a" {
+		t.Fatalf("guardian = %+v (%v); want the new details and the parent's login kept", got, err)
+	}
+
+	intruder := &domain.Guardian{ID: "d-b", SchoolID: schoolA, FirstName: "Taken", LastName: "Over"}
+	if err := repo.UpdateGuardianDetails(ctx, intruder); !errors.Is(err, domain.ErrGuardianNotFound) {
+		t.Fatalf("err = %v, want ErrGuardianNotFound for another school's guardian", err)
+	}
+	if far, _ := repo.GetGuardian(ctx, schoolB, "d-b"); far.FirstName != "Guard" || far.LastName != "Far" {
+		t.Fatalf("school B's guardian changed: %+v", far)
+	}
+}

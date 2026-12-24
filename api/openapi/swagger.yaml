@@ -430,6 +430,38 @@ definitions:
       min_score:
         type: number
     type: object
+  domain.Guardian:
+    properties:
+      address:
+        type: string
+      created_at:
+        type: string
+      email:
+        type: string
+      emergency_contact:
+        type: boolean
+      first_name:
+        type: string
+      id:
+        type: string
+      is_primary:
+        type: boolean
+      last_name:
+        type: string
+      occupation:
+        type: string
+      phone:
+        type: string
+      relationship:
+        description: FATHER, MOTHER, LEGAL_GUARDIAN
+        type: string
+      school_id:
+        type: string
+      updated_at:
+        type: string
+      user_id:
+        type: string
+    type: object
   domain.InvoiceStatus:
     enum:
     - PENDING
@@ -3281,6 +3313,26 @@ definitions:
       late_fine_value:
         type: number
       name:
+        type: string
+    type: object
+  service.UpdateGuardianDTO:
+    properties:
+      address:
+        type: string
+      email:
+        type: string
+      emergency_contact:
+        type: boolean
+      first_name:
+        type: string
+      last_name:
+        type: string
+      occupation:
+        type: string
+      phone:
+        type: string
+      relationship:
+        description: FATHER, MOTHER, LEGAL_GUARDIAN
         type: string
     type: object
   service.UpdateLessonPlanDTO:
@@ -10486,6 +10538,61 @@ paths:
       summary: Get guardian by ID
       tags:
       - guardians
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Replaces a guardian's name, relationship, contact and emergency-contact details. The guardian
+        must be of the caller's school, otherwise 404. A parent account linked to the guardian is kept.
+      parameters:
+      - description: Guardian ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The guardian's details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateGuardianDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.Guardian'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit a guardian
+      tags:
+      - guardians
   /health:
     get:
       description: Reports that the process is up and serving HTTP. Never checks dependencies.
@@ -14807,6 +14914,50 @@ paths:
       security:
       - BearerAuth: []
       summary: Link guardian to student
+      tags:
+      - guardians
+  /students/{id}/guardians/{guardianId}:
+    delete:
+      description: |-
+        Removes the link between a student and a guardian, both of the caller's school; otherwise 404.
+        A parent account of the guardian loses access to the student at once. The guardian record stays.
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Guardian ID
+        in: path
+        name: guardianId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Unlink a guardian from a student
       tags:
       - guardians
   /students/{id}/progressions:

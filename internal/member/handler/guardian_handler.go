@@ -189,3 +189,67 @@ func (h *MemberHTTPHandler) GetGuardian(c *fiber.Ctx) error {
 	}
 	return response.Success(c, guardian)
 }
+
+// UpdateGuardian godoc
+// @Summary      Edit a guardian
+// @Description  Replaces a guardian's name, relationship, contact and emergency-contact details. The guardian
+// @Description  must be of the caller's school, otherwise 404. A parent account linked to the guardian is kept.
+// @Tags         guardians
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Guardian ID"
+// @Param        request body service.UpdateGuardianDTO true "The guardian's details"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.Guardian}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /guardians/{id} [put]
+func (h *MemberHTTPHandler) UpdateGuardian(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	guardianID := c.Params("id")
+	var dto service.UpdateGuardianDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	guardian, err := h.svc.UpdateGuardian(ctx, schoolID, guardianID, dto)
+	if err != nil {
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
+	}
+	return response.Success(c, guardian)
+}
+
+// UnlinkGuardian godoc
+// @Summary      Unlink a guardian from a student
+// @Description  Removes the link between a student and a guardian, both of the caller's school; otherwise 404.
+// @Description  A parent account of the guardian loses access to the student at once. The guardian record stays.
+// @Tags         guardians
+// @Produce      json
+// @Param        id path string true "Student ID"
+// @Param        guardianId path string true "Guardian ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /students/{id}/guardians/{guardianId} [delete]
+func (h *MemberHTTPHandler) UnlinkGuardian(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	studentID := c.Params("id")
+	guardianID := c.Params("guardianId")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	if err := h.svc.UnlinkGuardianFromStudent(ctx, schoolID, studentID, guardianID); err != nil {
+		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
+	}
+	return response.Success(c, fiber.Map{"message": "Guardian unlinked successfully"})
+}
