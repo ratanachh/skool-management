@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
@@ -224,14 +226,14 @@ func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "time change locks the period's day and every booked day once, sorted",
+			name: "time change locks the period's day, every booked day once and the periods key, sorted",
 			dto:  service.UpdatePeriodDTO{StartTime: "08:05", EndTime: "08:55"},
-			want: []string{"timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
+			want: []string{"timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods"},
 		},
 		{
-			name: "day change locks the new day with the booked days, sorted",
+			name: "day change locks the new day with the booked days and the periods key, sorted",
 			dto:  service.UpdatePeriodDTO{DayOfWeek: domain.DayFriday},
-			want: []string{"timetable:FRIDAY", "timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
+			want: []string{"timetable:FRIDAY", "timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods"},
 		},
 		{
 			name: "rename only takes no lock",
@@ -372,6 +374,166 @@ func TestUpdatePeriod_PublishesOnlyWhenAValueChanges(t *testing.T) {
 			}
 			if saved == nil || saved.ID != period.ID {
 				t.Errorf("answer = %+v, want the period", saved)
+			}
+		})
+	}
+}
+
+// A period may not share time with another period of the school on a day both are on; the refusal
+// names the other period. Only a change of time or day is checked, under the periods lock.
+func TestPeriodWrites_RefuseOverlappingPeriods(t *testing.T) {
+	t.Parallel()
+	const schoolID = "school-overlap"
+	seed := func(repo *mockAcademicRepository) {
+		repo.periods["p1"] = &domain.TimetablePeriod{
+			ID: "p1", SchoolID: schoolID, Name: "Period 1", PeriodNumber: 1,
+			StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll,
+		}
+		repo.periods["p2"] = &domain.TimetablePeriod{
+			ID: "p2", SchoolID: schoolID, Name: "Period 2", PeriodNumber: 2,
+			StartTime: "09:00", EndTime: "09:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayMonday,
+		}
+		// Another school's period at the same time never blocks this school.
+		repo.periods["other"] = &domain.TimetablePeriod{
+			ID: "other", SchoolID: "school-other", Name: "Other", PeriodNumber: 3,
+			StartTime: "10:00", EndTime: "10:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll,
+		}
+	}
+	tests := []struct {
+		name    string
+		write   func(svc *service.AcademicService) error
+		wantErr string
+	}{
+		{
+			name: "create crossing an ALL period is refused",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.CreatePeriod(context.Background(), schoolID, "actor-1", service.CreatePeriodDTO{
+					Name: "New", PeriodNumber: 5, StartTime: "08:30", EndTime: "09:10", DayOfWeek: domain.DayFriday,
+				})
+				return err
+			},
+			wantErr: "period times overlap another period: Period 1",
+		},
+		{
+			name: "create on another day than a day period is allowed",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.CreatePeriod(context.Background(), schoolID, "actor-1", service.CreatePeriodDTO{
+					Name: "New", PeriodNumber: 5, StartTime: "09:10", EndTime: "09:40", DayOfWeek: domain.DayTuesday,
+				})
+				return err
+			},
+		},
+		{
+			name: "create back to back is allowed",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.CreatePeriod(context.Background(), schoolID, "actor-1", service.CreatePeriodDTO{
+					Name: "New", PeriodNumber: 5, StartTime: "08:50", EndTime: "09:00",
+				})
+				return err
+			},
+		},
+		{
+			name: "create at another school's time is allowed",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.CreatePeriod(context.Background(), schoolID, "actor-1", service.CreatePeriodDTO{
+					Name: "New", PeriodNumber: 5, StartTime: "10:00", EndTime: "10:50",
+				})
+				return err
+			},
+		},
+		{
+			name: "edit moving onto another period is refused",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.UpdatePeriod(context.Background(), schoolID, "actor-1", "p2", service.UpdatePeriodDTO{StartTime: "08:40"})
+				return err
+			},
+			wantErr: "period times overlap another period: Period 1",
+		},
+		{
+			name: "edit within its own old times is allowed",
+			write: func(svc *service.AcademicService) error {
+				_, err := svc.UpdatePeriod(context.Background(), schoolID, "actor-1", "p2", service.UpdatePeriodDTO{EndTime: "09:40"})
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			seed(repo)
+			err := tt.write(newAcademicServiceForTest(repo))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("write failed: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, domain.ErrPeriodOverlap) {
+				t.Fatalf("err = %v, want ErrPeriodOverlap", err)
+			}
+			if msg, ok := apperr.Message(err); !ok || msg != tt.wantErr {
+				t.Errorf("message = %q, want %q", msg, tt.wantErr)
+			}
+			if !slices.Contains(repo.lockedKeys, domain.TimetablePeriodsKey) {
+				t.Errorf("locked %v, want the periods key", repo.lockedKeys)
+			}
+		})
+	}
+}
+
+// A period with booked lessons is not deleted: the refusal counts them and the period stays. The
+// delete holds every day lock and the periods lock, sorted, so no booking starts meanwhile.
+func TestDeletePeriod_RefusesAPeriodWithLessons(t *testing.T) {
+	t.Parallel()
+	const schoolID = "school-delete"
+	tests := []struct {
+		name    string
+		lessons int
+		wantErr string
+	}{
+		{name: "no lessons deletes"},
+		{name: "one lesson is refused", lessons: 1, wantErr: "period has lessons in the timetable: 1 lesson"},
+		{name: "three lessons are refused", lessons: 3, wantErr: "period has lessons in the timetable: 3 lessons"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			repo.periods["p1"] = &domain.TimetablePeriod{
+				ID: "p1", SchoolID: schoolID, Name: "Period 1", PeriodNumber: 1,
+				StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll,
+			}
+			for i := range tt.lessons {
+				id := "s" + strconv.Itoa(i)
+				repo.slots[id] = &domain.TimetableSlot{ID: id, SchoolID: schoolID, PeriodID: "p1", ClassID: id, DayOfWeek: domain.DayMonday}
+			}
+			// Another school's lesson in a period with the same ID never counts.
+			repo.slots["other"] = &domain.TimetableSlot{ID: "other", SchoolID: "school-other", PeriodID: "p1", DayOfWeek: domain.DayMonday}
+
+			err := newAcademicServiceForTest(repo).DeletePeriod(context.Background(), schoolID, "actor-1", "p1")
+			_, stays := repo.periods["p1"]
+			if tt.wantErr == "" {
+				if err != nil || stays {
+					t.Fatalf("DeletePeriod() = %v, period kept %v; want deleted", err, stays)
+				}
+			} else {
+				if !errors.Is(err, domain.ErrPeriodInUse) {
+					t.Fatalf("err = %v, want ErrPeriodInUse", err)
+				}
+				if msg, _ := apperr.Message(err); msg != tt.wantErr {
+					t.Errorf("message = %q, want %q", msg, tt.wantErr)
+				}
+				if !stays {
+					t.Error("refused period was deleted")
+				}
+			}
+			want := []string{
+				"timetable:FRIDAY", "timetable:MONDAY", "timetable:SATURDAY", "timetable:SUNDAY",
+				"timetable:THURSDAY", "timetable:TUESDAY", "timetable:WEDNESDAY", "timetable:periods",
+			}
+			if !slices.Equal(repo.lockedKeys, want) {
+				t.Errorf("locked %v, want %v", repo.lockedKeys, want)
 			}
 		})
 	}

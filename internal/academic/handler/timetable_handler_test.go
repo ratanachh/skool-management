@@ -182,6 +182,8 @@ func TestTimetableRoutes_RefusedRequests(t *testing.T) {
 		{"another school's slot is not found", adminB, "GET", "/timetable/slots/slot-a1", "", 404, "slot not found"},
 		{"deleting another school's slot is not found", adminB, "DELETE", "/timetable/slots/slot-a1", "", 404, "slot not found"},
 		{"a grid needs a class", adminA, "GET", "/timetable/grid", "", 400, "class_id"},
+		{"deleting a period with lessons is a conflict", adminA, "DELETE", "/timetable/periods/p-a", "", 409, "period has lessons in the timetable: 1 lesson"},
+		{"a period overlapping another is a conflict", adminA, "POST", "/timetable/periods", `{"name":"P2","period_number":2,"start_time":"08:30","end_time":"09:10"}`, 409, "period times overlap another period: P1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

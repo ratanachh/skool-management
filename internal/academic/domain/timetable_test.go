@@ -176,3 +176,34 @@ func TestTimetableSlotValidate_StoresTheDayUpperCase(t *testing.T) {
 		t.Errorf("TimetableDayKey(friday) = %q, want the FRIDAY key", got)
 	}
 }
+
+func TestTimetablePeriodOverlaps(t *testing.T) {
+	t.Parallel()
+	period := func(day domain.DayOfWeek, start string, end string) *domain.TimetablePeriod {
+		return &domain.TimetablePeriod{DayOfWeek: day, StartTime: start, EndTime: end}
+	}
+	tests := []struct {
+		name string
+		a, b *domain.TimetablePeriod
+		want bool
+	}{
+		{"same day, times cross", period(domain.DayMonday, "08:00", "08:50"), period(domain.DayMonday, "08:30", "09:20"), true},
+		{"same day, one inside the other", period(domain.DayMonday, "08:00", "10:00"), period(domain.DayMonday, "08:30", "09:00"), true},
+		{"same day, identical times", period(domain.DayMonday, "08:00", "08:50"), period(domain.DayMonday, "08:00", "08:50"), true},
+		{"back to back does not overlap", period(domain.DayMonday, "08:00", "08:50"), period(domain.DayMonday, "08:50", "09:40"), false},
+		{"same day, apart", period(domain.DayMonday, "08:00", "08:50"), period(domain.DayMonday, "10:00", "10:50"), false},
+		{"different days", period(domain.DayMonday, "08:00", "08:50"), period(domain.DayTuesday, "08:00", "08:50"), false},
+		{"ALL shares every day", period(domain.DayAll, "08:00", "08:50"), period(domain.DayFriday, "08:40", "09:00"), true},
+		{"a day shares ALL", period(domain.DayFriday, "08:40", "09:00"), period(domain.DayAll, "08:00", "08:50"), true},
+		{"one-digit hour compares as a clock time", period(domain.DayMonday, "9:00", "9:50"), period(domain.DayMonday, "09:30", "10:00"), true},
+		{"unreadable time never overlaps", period(domain.DayMonday, "x", "08:50"), period(domain.DayMonday, "08:00", "08:50"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.a.Overlaps(tt.b); got != tt.want {
+				t.Errorf("Overlaps() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

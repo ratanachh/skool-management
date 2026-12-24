@@ -2368,7 +2368,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new period or break to the school's bell schedule",
+                "description": "Add a new period or break to the school's bell schedule. A period overlapping another on a shared day is refused with 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2511,7 +2511,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Update period timings, numbering, or type",
+                "description": "Update period timings, numbering, or type. New times overlapping another period on a shared day are refused with 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2603,7 +2603,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Remove a bell schedule period",
+                "description": "Remove a bell schedule period. A period that lessons are booked in is refused with 409 and their count.",
                 "produces": [
                     "application/json"
                 ],
@@ -2641,6 +2641,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Lessons are booked in the period",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
