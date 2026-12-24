@@ -185,6 +185,11 @@
       "path": "/admin/academic"
     },
     {
+      "name": "admin bell schedule",
+      "role": "school_admin",
+      "path": "/admin/timetable/periods"
+    },
+    {
       "name": "admin academic subjects",
       "role": "school_admin",
       "path": "/admin/academic?tab=subjects"
