@@ -133,7 +133,7 @@ func createStatus(err error) int {
 }
 
 // conflictStatus answers 409 for a request that clashes with a stored record (a double booking,
-// an overlapping term or year, a duplicate year name or subject code, a year that would exclude its
+// an overlapping term, year or period, a period with lessons, a duplicate year name or subject code, a year that would exclude its
 // terms), otherwise fallback. A missing parent the request
 // names stays fallback (a bad request), so use it for creates.
 func conflictStatus(err error, fallback int) int {
@@ -142,7 +142,8 @@ func conflictStatus(err error, fallback int) int {
 		errors.Is(err, domain.ErrClassSlotConflict), errors.Is(err, domain.ErrTermOverlap),
 		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict),
 		errors.Is(err, domain.ErrYearOverlap), errors.Is(err, domain.ErrDuplicateSubjectCode),
-		errors.Is(err, domain.ErrYearExcludesTerms):
+		errors.Is(err, domain.ErrYearExcludesTerms), errors.Is(err, domain.ErrPeriodOverlap),
+		errors.Is(err, domain.ErrPeriodInUse):
 		return fiber.StatusConflict
 	default:
 		return fallback

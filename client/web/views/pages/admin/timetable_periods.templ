@@ -1,0 +1,162 @@
+package admin
+
+import (
+	"strconv"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Bell schedule page of the school admin (INC5-01): the school's periods with New, Edit and Delete.
+// CSP-safe: no inline script; the dialogs run on the academic setup page's Alpine component
+// "academicSetup" (/static/js/app.js), which opens one dialog at a time, keeps focus inside it and
+// returns it to the button that opened it. Every rule (time order, overlap, a period with lessons) is
+// the backend's; a refusal shows at the top of the dialog with the typed values kept.
+
+// TimetablePeriods is GET /admin/timetable/periods.
+templ TimetablePeriods(page layouts.AdminContext, data TimetablePeriodsData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.timetablePeriods"), "timetable-periods", page) {
+		<div x-data="academicSetup" @keydown.escape.window="close" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.timetablePeriods"), i18n.T(page.Lang, "admin.timetable.periods.subtitle")) {
+				if !data.LoadError {
+					@periodNewButton(page.Lang)
+				}
+			}
+			if data.Toast != "" {
+				<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.LoadError {
+				@ui.ListError(page.Lang, "/admin/timetable/periods")
+			} else {
+				if len(data.Rows) == 0 {
+					@ui.ListEmpty(page.Lang, "admin.timetable.periods.empty", periodNewButton(page.Lang))
+				} else {
+					@periodTable(page.Lang, data.Rows)
+				}
+				@academicModal("new", i18n.T(page.Lang, "admin.timetable.periods.new")) {
+					@periodForm(page.Lang, "new", "/admin/timetable/periods", data.NewToken, newPeriodDefaults, false)
+				}
+				for i, row := range data.Rows {
+					@academicModal(periodModalID("edit", i), i18n.T(page.Lang, "admin.timetable.periods.editTitle")+" – "+row.Period.Name) {
+						@periodForm(page.Lang, periodModalID("edit", i), "/admin/timetable/periods/"+row.Period.ID, row.EditToken, row.Period, true)
+					}
+					@academicModal(periodModalID("delete", i), i18n.T(page.Lang, "admin.timetable.periods.deleteTitle")+" – "+row.Period.Name) {
+						@periodDeleteConfirm(page.Lang, row)
+					}
+				}
+			}
+		</div>
+	}
+}
+
+templ periodNewButton(lang string) {
+	<button type="button" @click="open" data-modal="new" aria-haspopup="dialog" class={ primaryButtonClass + " " + examTouchButton }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "admin.timetable.periods.new") }
+	</button>
+}
+
+// periodTable lists the periods with Edit and Delete. At 390 px the table scrolls in its own box, so
+// the page never scrolls sideways and no button is cut off.
+templ periodTable(lang string, rows []TimetablePeriodRow) {
+	<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden">
+		<div class="relative overflow-x-auto overscroll-x-contain" data-testid="periods-table">
+			<table class="w-full text-sm">
+				<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+					<tr>
+						<th scope="col" class="px-4 py-3 whitespace-nowrap">{ i18n.T(lang, "admin.timetable.periods.col.number") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.periods.col.name") }</th>
+						<th scope="col" class="px-4 py-3 whitespace-nowrap">{ i18n.T(lang, "admin.timetable.periods.col.time") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.periods.col.type") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.periods.col.day") }</th>
+						<th scope="col" class="px-4 py-3"><span class="sr-only">{ i18n.T(lang, "admin.timetable.periods.actions") }</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for i, row := range rows {
+						<tr class="border-b border-white/5 last:border-0">
+							<td class="px-4 py-3 text-zinc-300 tabular-nums">{ strconv.Itoa(row.Period.PeriodNumber) }</td>
+							<td class="px-4 py-3 text-white break-words">{ row.Period.Name }</td>
+							<td class="px-4 py-3 text-zinc-300 tabular-nums whitespace-nowrap">{ PeriodTimeRange(row.Period) }</td>
+							<td class="px-4 py-3 text-zinc-300 whitespace-nowrap">{ PeriodTypeLabel(lang, row.Period.Type) }</td>
+							<td class="px-4 py-3 text-zinc-300 whitespace-nowrap">{ PeriodDayLabel(lang, row.Period.DayOfWeek) }</td>
+							<td class="pl-2 pr-4 py-2 text-right whitespace-nowrap">
+								<div class="inline-flex gap-2">
+									@periodRowButton(lang, periodModalID("edit", i), "admin.timetable.periods.edit", row.Period.Name)
+									@periodRowButton(lang, periodModalID("delete", i), "admin.timetable.periods.delete", row.Period.Name)
+								</div>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+// periodRowButton opens a row's dialog; its accessible name says which period it acts on.
+templ periodRowButton(lang string, modal string, labelKey string, name string) {
+	<button type="button" @click="open" data-modal={ modal } aria-haspopup="dialog" aria-label={ i18n.T(lang, labelKey) + " – " + name } class={ examSecondaryButton + " shrink-0" }>{ i18n.T(lang, labelKey) }</button>
+}
+
+// periodForm creates a period or edits one, with the saved values filled in. An edit says that the
+// lessons booked in the period move with it, since that changes teachers' and classes' days.
+templ periodForm(lang string, id string, action string, token string, saved domain.TimetablePeriod, edit bool) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(token)
+		if edit {
+			<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.timetable.periods.editEffect") }</p>
+		}
+		<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+			<div>
+				<label for={ "period-" + id + "-number" } class={ labelClass }>{ i18n.T(lang, "admin.timetable.periods.field.number") }</label>
+				<input id={ "period-" + id + "-number" } type="number" name="period_number" value={ periodNumberValue(saved) } min="1" max="99" step="1" inputmode="numeric" required class={ academicInputClass }/>
+			</div>
+			<div class="sm:col-span-2">
+				@academicTextField("period-"+id+"-name", "name", i18n.T(lang, "admin.timetable.periods.field.name"), domain.TimetablePeriodNameMaxLength, saved.Name)
+			</div>
+		</div>
+		<div class="grid grid-cols-2 gap-3">
+			@periodTimeField("period-"+id+"-start", "start_time", i18n.T(lang, "admin.timetable.periods.field.start"), saved.StartTime)
+			@periodTimeField("period-"+id+"-end", "end_time", i18n.T(lang, "admin.timetable.periods.field.end"), saved.EndTime)
+		</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			<div>
+				<label for={ "period-" + id + "-type" } class={ labelClass }>{ i18n.T(lang, "admin.timetable.periods.field.type") }</label>
+				<select id={ "period-" + id + "-type" } name="type" required class={ academicInputClass }>
+					for _, periodType := range domain.PeriodTypes {
+						<option value={ periodType } selected?={ periodType == saved.Type }>{ PeriodTypeLabel(lang, periodType) }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for={ "period-" + id + "-day" } class={ labelClass }>{ i18n.T(lang, "admin.timetable.periods.field.day") }</label>
+				<select id={ "period-" + id + "-day" } name="day_of_week" required class={ academicInputClass }>
+					for _, day := range domain.PeriodDays {
+						<option value={ day } selected?={ day == saved.DayOfWeek }>{ PeriodDayLabel(lang, day) }</option>
+					}
+				</select>
+			</div>
+		</div>
+		@academicFormActions(lang, i18n.T(lang, "common.save"))
+	</form>
+}
+
+templ periodTimeField(id string, name string, label string, value string) {
+	<div>
+		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
+		<input id={ "academic-" + id } type="time" name={ name } value={ value } required class={ academicInputClass }/>
+	</div>
+}
+
+// periodDeleteConfirm asks before a period is deleted. It has no field, so focus starts on Cancel.
+templ periodDeleteConfirm(lang string, row TimetablePeriodRow) {
+	{{ action := "/admin/timetable/periods/" + row.Period.ID + "/delete" }}
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(row.DeleteToken)
+		<p class="text-sm text-zinc-300 break-words">{ periodText(lang, "admin.timetable.periods.deleteConfirm", row.Period.Name) }</p>
+		@academicFormActions(lang, i18n.T(lang, "admin.timetable.periods.delete"))
+	</form>
+}

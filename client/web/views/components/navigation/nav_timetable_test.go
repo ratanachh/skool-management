@@ -1,0 +1,41 @@
+package navigation_test
+
+import (
+	"testing"
+
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
+)
+
+// The school admin's nav has the bell schedule in English and Khmer; no other role's nav has it.
+func TestAdminNav_HasTheBellSchedule(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		lang      string
+		activeID  string
+		wantLabel string
+		active    bool
+	}{
+		{lang: "en", activeID: "timetable-periods", wantLabel: "Bell schedule", active: true},
+		{lang: "km", activeID: "overview", wantLabel: "កាលវិភាគម៉ោងសិក្សា", active: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.lang, func(t *testing.T) {
+			t.Parallel()
+			item, ok := findNav(navigation.GetAdminNav(tt.activeID, tt.lang), "/admin/timetable/periods")
+			if !ok {
+				t.Fatal("admin nav has no /admin/timetable/periods entry")
+			}
+			if item.Label != tt.wantLabel || item.IsActive != tt.active {
+				t.Errorf("item = %+v, want label %q active %v", item, tt.wantLabel, tt.active)
+			}
+		})
+	}
+	for name, items := range map[string][]navigation.NavItem{
+		"teacher": navigation.GetTeacherNav("", "en"), "student": navigation.GetStudentNav("", "en"),
+		"parent": navigation.GetParentNav("", "en"), "super admin": navigation.GetSuperAdminNav("", "en"),
+	} {
+		if _, ok := findNav(items, "/admin/timetable/periods"); ok {
+			t.Errorf("the %s nav has the bell schedule", name)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,6 +74,12 @@ func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, act
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetablePeriodsKey); err != nil {
+			return err
+		}
+		if err := checkPeriodOverlap(ctx, txRepo, period); err != nil {
+			return err
+		}
 		if err := txRepo.CreatePeriod(ctx, period); err != nil {
 			return err
 		}
@@ -97,86 +104,86 @@ func (s *AcademicService) ListPeriods(ctx context.Context, schoolID string, dayO
 
 // UpdatePeriod replaces the fields the body names (an empty field keeps its value). An edit that
 // changes no stored value writes nothing and publishes no event.
+//
+// Every edit takes the school's periods lock and then reads the period, so the edit applies to the
+// row as the last committed period write left it: a rename racing a move can neither put the old
+// times back nor leave two overlapping periods. A time or day change also takes every day lock
+// before it lists the period's lessons, so no lesson can be booked between the list and the checks.
 func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, actorID string, id string, dto UpdatePeriodDTO) (*domain.TimetablePeriod, error) {
-	existing, err := s.repo.GetPeriod(ctx, schoolID, id)
-	if err != nil {
-		return nil, err
-	}
+	var result *domain.TimetablePeriod
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetablePeriodsKey); err != nil {
+			return err
+		}
+		prev, err := txRepo.GetPeriod(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		period := *prev
+		applyPeriodEdit(&period, dto)
+		if err := period.Validate(); err != nil {
+			return err
+		}
+		if period.SameEdit(prev) {
+			// Nothing stored changes: no write and no update event.
+			result = prev
+			return nil
+		}
+		period.UpdatedAt = time.Now()
 
-	prev := *existing
-	prevStart, prevEnd, prevDay := existing.StartTime, existing.EndTime, existing.DayOfWeek
-	if dto.Name != "" {
-		existing.Name = dto.Name
-	}
-	if dto.PeriodNumber > 0 {
-		existing.PeriodNumber = dto.PeriodNumber
-	}
-	if dto.StartTime != "" {
-		existing.StartTime = dto.StartTime
-	}
-	if dto.EndTime != "" {
-		existing.EndTime = dto.EndTime
-	}
-	if dto.Type != "" {
-		existing.Type = dto.Type
-	}
-	if dto.DayOfWeek != "" {
-		existing.DayOfWeek = dto.DayOfWeek
-	}
-	if err := existing.Validate(); err != nil {
-		return nil, err
-	}
-	if existing.SameEdit(&prev) {
-		// Nothing stored changes: no write and no update event.
-		return &prev, nil
-	}
-	existing.UpdatedAt = time.Now()
-
-	timeOrDayChanged := existing.StartTime != prevStart || existing.EndTime != prevEnd || existing.DayOfWeek != prevDay
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		timeOrDayChanged := period.StartTime != prev.StartTime || period.EndTime != prev.EndTime || period.DayOfWeek != prev.DayOfWeek
 		var slots []*domain.TimetableSlot
 		if timeOrDayChanged {
-			var err error
-			slots, err = txRepo.ListSlotsByPeriod(ctx, schoolID, id)
-			if err != nil {
+			if err := lockDayKeys(ctx, txRepo, schoolID, allDayKeys()); err != nil {
+				return err
+			}
+			if slots, err = txRepo.ListSlotsByPeriod(ctx, schoolID, id); err != nil {
 				return fmt.Errorf("list period slots: %w", err)
 			}
-			// Every day lock is taken up front in one sorted order, so two period edits that share
-			// days cannot lock them in opposite orders and deadlock.
-			if err := lockDayKeys(ctx, txRepo, schoolID, periodDayKeys(existing.DayOfWeek, slots)); err != nil {
+			if err := checkPeriodOverlap(ctx, txRepo, &period); err != nil {
 				return err
 			}
 		}
-		if err := txRepo.UpdatePeriod(ctx, existing); err != nil {
+		if err := txRepo.UpdatePeriod(ctx, &period); err != nil {
 			return err
 		}
-		if timeOrDayChanged {
-			for _, slot := range slots {
-				if err := checkSlotConflict(ctx, txRepo, slot, slot.ID); err != nil {
-					return err
-				}
+		for _, slot := range slots {
+			if err := checkSlotConflict(ctx, txRepo, slot, slot.ID); err != nil {
+				return err
 			}
 		}
+		result = &period
 		return s.publish(ctx, tx, domain.EventPeriodUpdated, schoolID, domain.PeriodChangedPayload{
-			PeriodID: existing.ID, SchoolID: schoolID, Name: existing.Name,
+			PeriodID: period.ID, SchoolID: schoolID, Name: period.Name,
 			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return existing, nil
+	return result, nil
 }
 
-// periodDayKeys returns the sorted, de-duplicated day lock keys that a change of a period on day touches:
-// the period's own day and the day of each of its booked slots.
-func periodDayKeys(day domain.DayOfWeek, slots []*domain.TimetableSlot) []string {
-	keys := []string{domain.TimetableDayKey(day)}
-	for _, slot := range slots {
-		keys = append(keys, domain.TimetableDayKey(slot.DayOfWeek))
+// applyPeriodEdit sets on period each field dto names.
+func applyPeriodEdit(period *domain.TimetablePeriod, dto UpdatePeriodDTO) {
+	if dto.Name != "" {
+		period.Name = dto.Name
 	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
+	if dto.PeriodNumber > 0 {
+		period.PeriodNumber = dto.PeriodNumber
+	}
+	if dto.StartTime != "" {
+		period.StartTime = dto.StartTime
+	}
+	if dto.EndTime != "" {
+		period.EndTime = dto.EndTime
+	}
+	if dto.Type != "" {
+		period.Type = dto.Type
+	}
+	if dto.DayOfWeek != "" {
+		period.DayOfWeek = dto.DayOfWeek
+	}
 }
 
 // lockDayKeys takes each of keys in the order given.
@@ -189,8 +196,51 @@ func lockDayKeys(ctx context.Context, repo domain.AcademicRepository, schoolID s
 	return nil
 }
 
+// checkPeriodOverlap refuses period when its times overlap another period of its school on a shared
+// day. The caller holds the school's periods lock, so no concurrent write can slip past the check.
+func checkPeriodOverlap(ctx context.Context, repo domain.AcademicRepository, period *domain.TimetablePeriod) error {
+	others, err := repo.ListPeriods(ctx, period.SchoolID, "")
+	if err != nil {
+		return fmt.Errorf("list periods: %w", err)
+	}
+	for _, other := range others {
+		if other.ID != period.ID && period.Overlaps(other) {
+			return apperr.WithDetail(domain.ErrPeriodOverlap, other.Name)
+		}
+	}
+	return nil
+}
+
+// allDayKeys are the lock keys of every day a lesson can be booked on, sorted. A period write that
+// can affect lessons takes them all after the periods key: every period write takes the periods key
+// first and a booking takes one day key only, so no two writers lock keys in opposite orders.
+func allDayKeys() []string {
+	var keys []string
+	for _, day := range []domain.DayOfWeek{
+		domain.DayMonday, domain.DayTuesday, domain.DayWednesday, domain.DayThursday,
+		domain.DayFriday, domain.DaySaturday, domain.DaySunday,
+	} {
+		keys = append(keys, domain.TimetableDayKey(day))
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// DeletePeriod removes a period that no lesson is booked in; one with lessons is refused with their
+// count (the cascade of the slots' foreign key stays only as a last resort). It takes the periods
+// lock and then every day lock, so no booking in the period can start while it checks for lessons.
 func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, actorID string, id string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := lockDayKeys(ctx, txRepo, schoolID, append([]string{domain.TimetablePeriodsKey}, allDayKeys()...)); err != nil {
+			return err
+		}
+		slots, err := txRepo.ListSlotsByPeriod(ctx, schoolID, id)
+		if err != nil {
+			return fmt.Errorf("list period slots: %w", err)
+		}
+		if n := len(slots); n > 0 {
+			return apperr.WithDetail(domain.ErrPeriodInUse, lessonCount(n))
+		}
 		if err := txRepo.DeletePeriod(ctx, schoolID, id); err != nil {
 			return err
 		}
@@ -430,4 +480,12 @@ func (s *AcademicService) GetTeacherScheduleOn(ctx context.Context, schoolID str
 	}
 	none.TotalPeriods = len(none.Slots)
 	return none, nil
+}
+
+// lessonCount is the client-facing count of lessons in a refusal: "1 lesson", "3 lessons".
+func lessonCount(n int) string {
+	if n == 1 {
+		return "1 lesson"
+	}
+	return strconv.Itoa(n) + " lessons"
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -67,7 +68,7 @@ func (h *AcademicHTTPHandler) GetPeriod(c *fiber.Ctx) error {
 
 // CreatePeriod godoc
 // @Summary      Create a timetable period
-// @Description  Add a new period or break to the school's bell schedule
+// @Description  Add a new period or break to the school's bell schedule. A period overlapping another on a shared day is refused with 409.
 // @Tags         timetable
 // @Accept       json
 // @Produce      json
@@ -92,14 +93,14 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 
 	period, err := h.svc.CreatePeriod(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, period)
 }
 
 // UpdatePeriod godoc
 // @Summary      Update timetable period
-// @Description  Update period timings, numbering, or type
+// @Description  Update period timings, numbering, or type. New times overlapping another period on a shared day are refused with 409.
 // @Tags         timetable
 // @Accept       json
 // @Produce      json
@@ -134,7 +135,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 
 // DeletePeriod godoc
 // @Summary      Delete timetable period
-// @Description  Remove a bell schedule period
+// @Description  Remove a bell schedule period. A period that lessons are booked in is refused with 409 and their count.
 // @Tags         timetable
 // @Produce      json
 // @Param        id path string true "Period ID"
@@ -143,6 +144,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse "Lessons are booked in the period"
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [delete]
 func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
@@ -153,7 +155,7 @@ func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
 	defer cancel()
 
 	if err := h.svc.DeletePeriod(ctx, schoolID, middleware.UserID(c), id); err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, editStatus(err, domain.ErrPeriodNotFound), err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable period deleted successfully"})
 }

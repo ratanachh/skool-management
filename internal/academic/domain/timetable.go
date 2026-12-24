@@ -17,7 +17,16 @@ var (
 	ErrInvalidPeriodName = apperr.New("period name is required")
 	ErrInvalidDayOfWeek  = apperr.New("invalid day of week specified")
 	ErrInvalidPeriodType = apperr.New("invalid period type")
+	// ErrPeriodOverlap refuses a period whose times overlap another period of the school on a shared
+	// day; the detail names the other period.
+	ErrPeriodOverlap = apperr.New("period times overlap another period")
+	// ErrPeriodInUse refuses to delete a period that lessons are booked in; the detail is their count.
+	ErrPeriodInUse = apperr.New("period has lessons in the timetable")
 )
+
+// TimetablePeriodsKey is the LockSchoolKey key that serializes the period writes of a school, so two
+// writes cannot both pass the overlap check. It sorts after every day key.
+const TimetablePeriodsKey = "timetable:periods"
 
 type PeriodType string
 
@@ -90,6 +99,22 @@ func ParseClock(value string) (time.Time, bool) {
 func (p *TimetablePeriod) SameEdit(other *TimetablePeriod) bool {
 	return p.Name == other.Name && p.PeriodNumber == other.PeriodNumber && p.StartTime == other.StartTime &&
 		p.EndTime == other.EndTime && p.Type == other.Type && p.DayOfWeek == other.DayOfWeek
+}
+
+// Overlaps reports whether the two periods share a day (ALL shares every day) and some time: one
+// ending exactly when the other starts does not overlap. Both must be valid (Validate).
+func (p *TimetablePeriod) Overlaps(other *TimetablePeriod) bool {
+	if p.DayOfWeek != other.DayOfWeek && p.DayOfWeek != DayAll && other.DayOfWeek != DayAll {
+		return false
+	}
+	start, okStart := ParseClock(p.StartTime)
+	end, okEnd := ParseClock(p.EndTime)
+	otherStart, okOtherStart := ParseClock(other.StartTime)
+	otherEnd, okOtherEnd := ParseClock(other.EndTime)
+	if !okStart || !okEnd || !okOtherStart || !okOtherEnd {
+		return false
+	}
+	return start.Before(otherEnd) && otherStart.Before(end)
 }
 
 // Validate checks the period and normalises it: times are stored as HH:MM so that they compare

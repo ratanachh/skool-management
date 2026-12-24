@@ -122,6 +122,8 @@ type mockAcademicRepository struct {
 	lockErr       error
 	// lockedKeys records every LockSchoolKey key, in call order.
 	lockedKeys []string
+	// listSlotsErr, when set, is the answer of ListSlotsByPeriod.
+	listSlotsErr error
 }
 
 // LockSchoolKey only records the key: concurrency is tested on PostgreSQL, not on this mock.
@@ -585,6 +587,9 @@ func (m *mockAcademicRepository) ListSlots(ctx context.Context, schoolID string,
 func (m *mockAcademicRepository) ListSlotsByPeriod(_ context.Context, schoolID string, periodID string) ([]*domain.TimetableSlot, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if m.listSlotsErr != nil {
+		return nil, m.listSlotsErr
+	}
 	var list []*domain.TimetableSlot
 	for _, s := range m.slots {
 		if s.SchoolID == schoolID && s.PeriodID == periodID {

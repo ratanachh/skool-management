@@ -2,6 +2,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
@@ -327,7 +329,8 @@ func TestUpdatePeriod_RechecksBookedSlots(t *testing.T) {
 		return resp.StatusCode, string(raw)
 	}
 
-	// Changing P2 to 08:30-09:20 overlaps a-period (08:00-08:50), where a-staff is already booked -> 409 and times unchanged.
+	// Changing P2 to 08:30-09:20 overlaps a-period (08:00-08:50) on every day, where a-staff is also
+	// booked: refused with 409 (as a period overlap, checked before the booked slots) and times unchanged.
 	st, ans := putPeriod(`{"start_time":"08:30","end_time":"09:20"}`)
 	if st != http.StatusConflict {
 		t.Errorf("overlapping UpdatePeriod = %d %s, want 409", st, ans)
@@ -340,5 +343,125 @@ func TestUpdatePeriod_RechecksBookedSlots(t *testing.T) {
 	st, ans = putPeriod(`{"start_time":"09:00","end_time":"09:45"}`)
 	if st != http.StatusOK {
 		t.Errorf("non-overlapping UpdatePeriod = %d %s, want 200", st, ans)
+	}
+}
+
+// Period writes go through the service on PostgreSQL: a period that shares time with another of the
+// school on a shared day is refused, another school's periods never count, and a period with booked
+// lessons is not deleted. a-period and b-period are 08:00-08:50 on ALL days; a-slot books a-period.
+func TestPeriodWrites_RefuseOverlapAndPeriodsWithLessons(t *testing.T) {
+	s := twoSchools(t)
+	period := func(name string, start string, end string, day string) map[string]any {
+		return map[string]any{"name": name, "period_number": 2, "start_time": start, "end_time": end, "day_of_week": day}
+	}
+
+	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/periods", period("P2", "08:30", "09:20", "MONDAY"))
+	if status != http.StatusConflict || !strings.Contains(answer, "period times overlap another period: P1") {
+		t.Errorf("overlapping create = %d %s, want 409 naming P1", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods WHERE school_id = 'a'`); n != 1 {
+		t.Errorf("school A has %d periods after a refused create, want 1", n)
+	}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/periods", period("P2", "08:50", "09:40", "MONDAY")); status != http.StatusCreated {
+		t.Errorf("back-to-back create = %d %s, want 201", status, answer)
+	}
+	// 09:00-09:30 on Monday shares time with school A's new P2 only, which is no clash for school B.
+	if status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/timetable/periods", period("B2", "09:00", "09:30", "MONDAY")); status != http.StatusCreated {
+		t.Errorf("school B's create at school A's time = %d %s, want 201", status, answer)
+	}
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_, answer = s.post(t, "a", "SCHOOL_ADMIN", "/timetable/periods", period("P3", "10:00", "10:50", "MONDAY"))
+	if err := json.Unmarshal([]byte(answer), &created); err != nil || created.Data.ID == "" {
+		t.Fatalf("create P3 = %s (%v)", answer, err)
+	}
+	if status, answer := s.put(t, "a", "SCHOOL_ADMIN", "/timetable/periods/"+created.Data.ID, map[string]any{"start_time": "09:30"}); status != http.StatusConflict || !strings.Contains(answer, "overlap another period: P2") {
+		t.Errorf("overlapping edit = %d %s, want 409 naming P2", status, answer)
+	}
+
+	status, answer, err := s.request(http.MethodDelete, "a", "SCHOOL_ADMIN", "/timetable/periods/a-period", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusConflict || !strings.Contains(answer, "period has lessons in the timetable: 1 lesson") {
+		t.Errorf("delete of a booked period = %d %s, want 409 with the lesson count", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_slots WHERE id = 'a-slot'`); n != 1 {
+		t.Error("the refused delete removed the period's lesson")
+	}
+	status, answer, err = s.request(http.MethodDelete, "a", "SCHOOL_ADMIN", "/timetable/periods/"+created.Data.ID, nil)
+	if err != nil || status != http.StatusOK {
+		t.Errorf("delete of a free period = %d %s (%v), want 200", status, answer, err)
+	}
+	// School B deleting school A's booked period is not found, not a refusal that leaks its lessons.
+	status, answer, err = s.request(http.MethodDelete, "b", "SCHOOL_ADMIN", "/timetable/periods/a-period", nil)
+	if err != nil || status != http.StatusNotFound {
+		t.Errorf("school B deleting school A's period = %d %s (%v), want 404", status, answer, err)
+	}
+}
+
+// A rename that starts while another admin's move of the same period is still open must apply to the
+// moved row: it may not put the old times back once a third write has taken the freed time, which
+// would leave two overlapping periods. The open transaction stands in for the move: it holds the
+// periods lock, moves P2 and creates Z at P2's old time, and commits once the rename is waiting.
+func TestUpdatePeriod_RenameRacingAMoveKeepsTheMovedTimes(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-2', 'a', 'P2', 2, '09:00', '10:00', 'ALL')`)
+
+	move, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = move.Rollback(ctx) }()
+	for _, sql := range []string{
+		`SELECT pg_advisory_xact_lock(hashtextextended('academic.' || 'timetable:periods' || ':' || 'a', 0))`,
+		`UPDATE timetable_periods SET start_time = '11:30', end_time = '12:30' WHERE id = 'a-period-2'`,
+		`INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+			VALUES ('a-period-z', 'a', 'Z', 3, '09:00', '10:00', 'ALL')`,
+	} {
+		if _, err := move.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	renamed := make(chan answer, 1)
+	go func() {
+		st, body, err := s.request(http.MethodPut, "a", "SCHOOL_ADMIN", "/timetable/periods/a-period-2", map[string]any{"name": "P2-renamed"})
+		renamed <- answer{st, body, err}
+	}()
+	// The rename waits on the open move (for the periods lock with the fix, for the row without it).
+	deadline := time.Now().Add(10 * time.Second)
+	for s.count(t, `SELECT count(*) FROM pg_locks WHERE NOT granted`) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the rename never waited for the open move")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := move.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	got := <-renamed
+	if got.err != nil || got.status != http.StatusOK {
+		t.Fatalf("rename = %d %s (%v), want 200", got.status, got.body, got.err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods
+		WHERE id = 'a-period-2' AND name = 'P2-renamed' AND start_time = '11:30' AND end_time = '12:30'`); n != 1 {
+		t.Error("the rename did not keep the moved times 11:30-12:30")
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods p JOIN timetable_periods q
+		ON p.school_id = q.school_id AND p.id < q.id AND p.start_time < q.end_time AND q.start_time < p.end_time
+		WHERE p.school_id = 'a'`); n != 0 {
+		t.Errorf("%d pairs of overlapping periods in school A after the race, want 0", n)
 	}
 }
