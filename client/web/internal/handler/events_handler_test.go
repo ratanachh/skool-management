@@ -135,7 +135,7 @@ func TestEventReader_ShowsAMonthNewestFirstAsEscapedText(t *testing.T) {
 			}
 			assertContains(t, body, "December 2026", "Parent meeting", "Winter break", "&lt;script&gt;alert(1)&lt;/script&gt;",
 				"3 Dec 2026, 08:00 – 09:30", "24 Dec 2026 – 31 Dec 2026 · All day", "Hall",
-				`href="/`+role+`/events/calendar.ics"`, `href="/`+role+`/events?month=2026-11"`, `href="/`+role+`/events?month=2027-01"`,
+				`href="/events/calendar.ics"`, `href="/`+role+`/events?month=2026-11"`, `href="/`+role+`/events?month=2027-01"`,
 				`href="/`+role+`/events"`)
 			assertNotContains(t, body, "<script>alert(1)</script>", "November fair", "event-delete", "event-edit", "new-event")
 			if strings.Index(body, "Winter break") > strings.Index(body, "Parent meeting") {
@@ -198,9 +198,7 @@ func TestEventReader_OtherRolesGetNotFound(t *testing.T) {
 		{"teacher", "/parent/events"},
 		{"parent", "/admin/events"},
 		{"teacher", "/admin/events"},
-		{"student", "/parent/events/calendar.ics"},
-		{"parent", "/teacher/events/calendar.ics"},
-		{"teacher", "/admin/events/calendar.ics"},
+		{"superadmin", "/events/calendar.ics"},
 	} {
 		gw := newFakeEventGateway(sampleEvents()...)
 		status, body := getAs(t, parentApp(t, gw), tt.role, tt.path)
@@ -222,11 +220,7 @@ func TestCalendarFeed_RelaysOnlyTheCallersOwnFeed(t *testing.T) {
 			gw := newFakeEventGateway()
 			app := parentApp(t, gw)
 			token := makeHandlerTestJWT(role, role+".user", "Sophea Lim", "Riverside Academy")
-			prefix := role
-			if role == "school_admin" {
-				prefix = "admin"
-			}
-			resp, body := requestAs(t, app, token, "/"+prefix+"/events/calendar.ics?school_id=other-school&audience=ALL&user_id=someone")
+			resp, body := requestAs(t, app, token, "/events/calendar.ics?school_id=other-school&audience=ALL&user_id=someone")
 			if resp.StatusCode != http.StatusOK || body != sampleFeed {
 				t.Fatalf("status = %d, body = %q", resp.StatusCode, body)
 			}
@@ -252,7 +246,7 @@ func TestCalendarFeed_RelaysOnlyTheCallersOwnFeed(t *testing.T) {
 	t.Run("a failed feed is a 502 without the service's detail", func(t *testing.T) {
 		gw := newFakeEventGateway()
 		gw.fail["GET /api/v1/events/calendar.ics"] = http.StatusInternalServerError
-		status, body := getAs(t, parentApp(t, gw), "parent", "/parent/events/calendar.ics")
+		status, body := getAs(t, parentApp(t, gw), "parent", "/events/calendar.ics")
 		if status != http.StatusBadGateway || strings.Contains(body, "internal detail") || strings.Contains(body, "BEGIN:VCALENDAR") {
 			t.Errorf("status = %d, body = %q", status, body)
 		}
@@ -270,7 +264,7 @@ func TestAdminEvents_ListShowsTheMonthWithActions(t *testing.T) {
 	}
 	assertContains(t, body, "Parent meeting", "Winter break", "Meeting", "Holiday", "Parents", "Everyone",
 		`href="/admin/events/e-1"`, `hx-post="/admin/events/e-1/delete"`, `hx-post="/admin/events"`,
-		`href="/admin/events/calendar.ics"`, "Event added", "&lt;script&gt;alert(1)&lt;/script&gt;", `href="/admin/events"`)
+		`href="/events/calendar.ics"`, "Event added", "&lt;script&gt;alert(1)&lt;/script&gt;", `href="/admin/events"`)
 	assertNotContains(t, body, "<script>alert(1)</script>", "November fair")
 }
 

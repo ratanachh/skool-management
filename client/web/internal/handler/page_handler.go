@@ -76,7 +76,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	h.setupParentTuitionRoutes(parentGroup)
 	h.setupNotificationRoutes(parentGroup, "parent")
 	h.setupNoticeReaderRoutes(parentGroup, "parent")
-	h.setupEventReaderRoutes(map[string]fiber.Router{"teacher": teacherGroup, "student": studentGroup, "parent": parentGroup})
+	h.setupEventReaderRoutes(router, authMw, map[string]fiber.Router{"teacher": teacherGroup, "student": studentGroup, "parent": parentGroup})
 
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))

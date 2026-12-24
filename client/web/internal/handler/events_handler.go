@@ -275,12 +275,9 @@ func (h *PageHandler) EventReader(c *fiber.Ctx, role string) error {
 // @Produce      text/calendar
 // @Security     BearerAuth
 // @Success      200 {string} string "iCalendar file"
-// @Failure      404 {string} string "Not-found page for other roles"
+// @Failure      404 {string} string "Not-found page for roles outside a school"
 // @Failure      502 {string} string "Calendar unavailable"
-// @Router       /admin/events/calendar.ics [get]
-// @Router       /parent/events/calendar.ics [get]
-// @Router       /student/events/calendar.ics [get]
-// @Router       /teacher/events/calendar.ics [get]
+// @Router       /events/calendar.ics [get]
 func (h *PageHandler) CalendarFeed(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()

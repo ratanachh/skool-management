@@ -17,6 +17,9 @@ import (
 
 const monthLayout = "2006-01"
 
+// CalendarFeedPath is every school role's own calendar.ics download.
+const CalendarFeedPath = "/events/calendar.ics"
+
 // ReaderProps is what /parent/events, /student/events and /teacher/events render: a month of the
 // events the notification service lets the signed-in user read, newest first.
 type ReaderProps struct {
@@ -123,7 +126,7 @@ templ Reader(props ReaderProps) {
 templ readerBody(props ReaderProps) {
 	<div class="space-y-6">
 		@ui.PageHeader(i18n.T(props.Lang, "nav.events"), i18n.T(props.Lang, "events.readerSubtitle")) {
-			@SubscribeLink(props.Lang, "/"+props.Role+"/events/calendar.ics")
+			@SubscribeLink(props.Lang, CalendarFeedPath)
 		}
 		@MonthNav(props.Lang, "/"+props.Role+"/events", props.Month)
 		<section aria-label={ i18n.T(props.Lang, "events.listLabel") } data-testid="events">
