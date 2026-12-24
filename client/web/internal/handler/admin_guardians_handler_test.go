@@ -51,6 +51,14 @@ func TestGuardiansPageListsGuardiansWithTheirLoginAndSiblings(t *testing.T) {
 	if strings.Contains(body, "Make primary – Sok Chan") {
 		t.Error("the primary guardian is offered Make primary")
 	}
+	// Small screens show one card per guardian instead of the wide table, with the same actions.
+	_, cards, found := strings.Cut(body, `data-testid="guardians-cards"`)
+	if !found {
+		t.Fatal("the page has no guardian cards for small screens")
+	}
+	cards, _, _ = strings.Cut(cards, "</ul>")
+	assertContains(t, cards, `data-guardian-card="g-sok"`, "sok@example.com", `data-login="yes"`, "Unlink – Sok Chan",
+		`data-guardian-card="g-vann"`, "+855-13", `data-login="no"`, "Edit – Vann Chan", "Make primary – Vann Chan")
 	// Only the guardian not yet linked can be picked in the link dialog.
 	if !strings.Contains(body, `<option value="g-kim">Kim Ly (kim@example.com)</option>`) {
 		t.Error("the link dialog lacks the unlinked guardian")

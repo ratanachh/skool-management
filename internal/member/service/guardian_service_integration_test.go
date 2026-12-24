@@ -2,6 +2,8 @@ package service_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -223,5 +225,92 @@ func TestPostgresGuardianUnlink_EndsTheParentsAccess_WithTestcontainers(t *testi
 		if id == "un-1" {
 			t.Fatalf("the access check still grants the unlinked child: %v", authorized)
 		}
+	}
+}
+
+// Unlinking is final until an admin links again: self-registration with the details still on the
+// student record neither matches nor creates a guardian, in the real database.
+func TestPostgresGuardianUnlink_SelfRegistrationCannotLinkAgain_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresMemberRepository(pool)
+	if err != nil {
+		t.Fatalf("Failed to initialize repository: %v", err)
+	}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+
+	const school, recordEmail = "relink-school", "sam@example.com"
+	birth := time.Date(2014, 5, 6, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name          string
+		studentID     string
+		guardianEmail string
+		guardianLogin string
+	}{
+		{name: "guardian without a login, same email as the student record", studentID: "rl-1", guardianEmail: recordEmail},
+		{name: "guardian without a login, another email on the student record", studentID: "rl-2", guardianEmail: "sam.new@example.com"},
+		{name: "guardian without an email", studentID: "rl-3"},
+		{name: "guardian with a login, another email on the student record", studentID: "rl-4", guardianEmail: "sam.login@example.com", guardianLogin: "idp-old"},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			admission, newLogin := "RL-"+tt.studentID, "idp-new-"+tt.studentID
+			if err := repo.CreateStudent(ctx, &domain.Student{
+				ID: tt.studentID, SchoolID: school, AdmissionNumber: admission, FirstName: "Kid", LastName: "Lim", Gender: "M",
+				DateOfBirth: &birth, GuardianName: "Sam", GuardianEmail: recordEmail, Status: domain.StudentStatusEnrolled,
+			}); err != nil {
+				t.Fatalf("CreateStudent: %v", err)
+			}
+			if _, matched, err := svc.VerifyGuardianClaim(ctx, school, admission, "2014-05-06", recordEmail); err != nil || !matched {
+				t.Fatalf("before the unlink the claim matched = %v (%v), want true", matched, err)
+			}
+			guardian := &domain.Guardian{
+				ID: "rl-g" + tt.studentID, SchoolID: school, UserID: tt.guardianLogin, FirstName: "Sam", LastName: "Lim",
+				Relationship: "FATHER", Email: tt.guardianEmail, Phone: fmt.Sprintf("+8551200%d", i),
+			}
+			if err := repo.CreateGuardian(ctx, guardian); err != nil {
+				t.Fatalf("CreateGuardian: %v", err)
+			}
+			link := service.LinkGuardianDTO{GuardianID: guardian.ID, Relationship: "FATHER"}
+			if err := svc.LinkGuardianToStudent(ctx, school, tt.studentID, link); err != nil {
+				t.Fatalf("LinkGuardianToStudent: %v", err)
+			}
+			if err := svc.UnlinkGuardianFromStudent(ctx, school, tt.studentID, guardian.ID); err != nil {
+				t.Fatalf("UnlinkGuardianFromStudent: %v", err)
+			}
+
+			if _, matched, err := svc.VerifyGuardianClaim(ctx, school, admission, "2014-05-06", recordEmail); err != nil || matched {
+				t.Errorf("after the unlink the claim matched = %v (%v), want a refusal", matched, err)
+			}
+			if err := svc.LinkGuardianUser(ctx, school, tt.studentID, recordEmail, newLogin, "Sam", "Lim"); !errors.Is(err, domain.ErrGuardianEmailNotOnFile) {
+				t.Errorf("LinkGuardianUser() after the unlink = %v, want ErrGuardianEmailNotOnFile", err)
+			}
+			if guardians, err := repo.ListStudentGuardians(ctx, school, tt.studentID); err != nil || len(guardians) != 0 {
+				t.Errorf("the student has %d guardians (%v), want none", len(guardians), err)
+			}
+			// The refused account has no guardian profile, so it sees no child at all.
+			if children, err := svc.ListMyChildren(ctx, school, newLogin); !errors.Is(err, domain.ErrGuardianNotFound) || len(children) != 0 {
+				t.Errorf("the new account sees %d children (%v), want none and ErrGuardianNotFound", len(children), err)
+			}
+
+			// An admin linking the guardian again lets that guardian register.
+			if tt.guardianEmail == "" || tt.guardianLogin != "" {
+				return
+			}
+			if err := svc.LinkGuardianToStudent(ctx, school, tt.studentID, link); err != nil {
+				t.Fatalf("LinkGuardianToStudent again: %v", err)
+			}
+			if err := svc.LinkGuardianUser(ctx, school, tt.studentID, tt.guardianEmail, newLogin, "Sam", "Lim"); err != nil {
+				t.Errorf("LinkGuardianUser() after the admin linked again = %v", err)
+			}
+			if children, err := svc.ListMyChildren(ctx, school, newLogin); err != nil || len(children) != 1 {
+				t.Errorf("after the admin linked again the account sees %d children (%v), want 1", len(children), err)
+			}
+		})
 	}
 }

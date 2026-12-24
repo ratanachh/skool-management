@@ -117,6 +117,7 @@ type mockMemberRepository struct {
 	students        map[string]*domain.Student
 	guardians       map[string]*domain.Guardian
 	links           map[string]*domain.StudentGuardian
+	closedClaims    map[string]bool
 	progressions    []*domain.StudentProgression
 	leaveRequests   map[string]*domain.StudentLeaveRequest
 	ptmAppointments map[string]*domain.PTMAppointment
@@ -130,6 +131,7 @@ func newMockMemberRepository() *mockMemberRepository {
 		students:        make(map[string]*domain.Student),
 		guardians:       make(map[string]*domain.Guardian),
 		links:           make(map[string]*domain.StudentGuardian),
+		closedClaims:    make(map[string]bool),
 		leaveRequests:   make(map[string]*domain.StudentLeaveRequest),
 		ptmAppointments: make(map[string]*domain.PTMAppointment),
 	}
@@ -476,7 +478,17 @@ func (m *mockMemberRepository) UnlinkStudentGuardian(_ context.Context, schoolID
 		return domain.ErrGuardianNotFound
 	}
 	delete(m.links, key)
+	m.closedClaims[strings.Clone(studentID)] = true
 	return nil
+}
+
+func (m *mockMemberRepository) GuardianClaimClosed(_ context.Context, schoolID string, studentID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if st, ok := m.students[studentID]; !ok || st.SchoolID != schoolID {
+		return false, domain.ErrStudentNotFound
+	}
+	return m.closedClaims[studentID], nil
 }
 
 func (m *mockMemberRepository) ClearOtherPrimaryGuardians(_ context.Context, schoolID string, studentID string, keepGuardianID string) error {

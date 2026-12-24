@@ -241,11 +241,18 @@ func (r *PostgresMemberRepository) UpdateGuardianDetails(ctx context.Context, gu
 	return nil
 }
 
-// UnlinkStudentGuardian deletes the school's own link of the student and the guardian; a link of
-// another school, or none, is ErrGuardianNotFound.
+// UnlinkStudentGuardian deletes the school's own link of the student and the guardian and, in the same
+// statement, closes the student's guardian claim; a link of another school, or none, is
+// ErrGuardianNotFound.
 func (r *PostgresMemberRepository) UnlinkStudentGuardian(ctx context.Context, schoolID string, studentID string, guardianID string) error {
-	tag, err := r.db.Exec(ctx,
-		`DELETE FROM student_guardians WHERE school_id = $1 AND student_id = $2 AND guardian_id = $3`,
+	tag, err := r.db.Exec(ctx, `
+		WITH removed AS (
+			DELETE FROM student_guardians
+			WHERE school_id = $1 AND student_id = $2 AND guardian_id = $3
+			RETURNING student_id
+		)
+		UPDATE students SET guardian_claim_closed = TRUE
+		WHERE school_id = $1 AND id IN (SELECT student_id FROM removed)`,
 		schoolID, studentID, guardianID)
 	if err != nil {
 		return fmt.Errorf("failed to unlink guardian %s from student %s: %w", guardianID, studentID, err)
@@ -254,6 +261,22 @@ func (r *PostgresMemberRepository) UnlinkStudentGuardian(ctx context.Context, sc
 		return domain.ErrGuardianNotFound
 	}
 	return nil
+}
+
+// GuardianClaimClosed reads whether the student's guardian claim is closed. FOR SHARE makes an unlink
+// wait for the caller's transaction, so a registration cannot link on an answer that has changed.
+func (r *PostgresMemberRepository) GuardianClaimClosed(ctx context.Context, schoolID string, studentID string) (bool, error) {
+	var closed bool
+	err := r.db.QueryRow(ctx,
+		`SELECT guardian_claim_closed FROM students WHERE school_id = $1 AND id = $2 FOR SHARE`,
+		schoolID, studentID).Scan(&closed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, domain.ErrStudentNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the guardian claim of student %s: %w", studentID, err)
+	}
+	return closed, nil
 }
 
 // ClearOtherPrimaryGuardians keeps keepGuardianID as the only primary guardian of the student.

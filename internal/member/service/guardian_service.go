@@ -135,7 +135,9 @@ func (s *MemberService) UpdateGuardian(ctx context.Context, schoolID string, gua
 
 // UnlinkGuardianFromStudent removes a guardian from a student of schoolID. A parent account of the
 // guardian loses access to the student with the link, as every parent read resolves the children
-// from these links. A student or link that is not of the school is not found.
+// from these links. Unlinking is final until an admin links again: from then on the guardian contact
+// on the student record no longer lets anyone register as the student's guardian, whoever's it is.
+// A student or link that is not of the school is not found.
 func (s *MemberService) UnlinkGuardianFromStudent(ctx context.Context, schoolID string, studentID string, guardianID string) error {
 	if _, err := s.repo.GetStudent(ctx, schoolID, studentID); err != nil {
 		return err
@@ -156,7 +158,8 @@ func (s *MemberService) UnlinkGuardianFromStudent(ctx context.Context, schoolID 
 
 // VerifyGuardianClaim checks a would-be parent's details against the school's records: the admission
 // number and date of birth must identify one student still at the school, and the email must already
-// be on file as that student's guardian. It returns the student on a match.
+// be on file as that student's guardian: on a linked guardian record or, until an admin has unlinked a
+// guardian from the student, on the student record. It returns the student on a match.
 func (s *MemberService) VerifyGuardianClaim(ctx context.Context, schoolID string, admissionNumber string, dateOfBirth string, email string) (string, bool, error) {
 	birthDate, err := time.Parse("2006-01-02", dateOfBirth)
 	if err != nil {
@@ -174,7 +177,13 @@ func (s *MemberService) VerifyGuardianClaim(ctx context.Context, schoolID string
 			return "", false, nil
 		}
 		if strings.EqualFold(student.GuardianEmail, email) {
-			return student.ID, true, nil
+			closed, err := s.repo.GuardianClaimClosed(ctx, schoolID, student.ID)
+			if err != nil {
+				return "", false, err
+			}
+			if !closed {
+				return student.ID, true, nil
+			}
 		}
 		guardians, err := s.repo.ListStudentGuardians(ctx, schoolID, student.ID)
 		if err != nil {
@@ -228,7 +237,8 @@ func (s *MemberService) linkGuardianUser(ctx context.Context, schoolID string, s
 		}
 	}
 
-	// No guardian record yet: only the guardian email on the student's own record may be linked.
+	// No guardian record yet: only the guardian email on the student's own record may be linked, and
+	// only while no admin has unlinked a guardian from the student (checked in the transaction below).
 	if !strings.EqualFold(strings.TrimSpace(student.GuardianEmail), email) {
 		return domain.ErrGuardianEmailNotOnFile
 	}
@@ -252,6 +262,13 @@ func (s *MemberService) linkGuardianUser(ctx context.Context, schoolID string, s
 	// One transaction: the record is created with its login, so parallel sign-ups of one account
 	// collide on the unique login index and all but one roll back, leaving one guardian record.
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		closed, err := txRepo.GuardianClaimClosed(ctx, schoolID, studentID)
+		if err != nil {
+			return err
+		}
+		if closed {
+			return domain.ErrGuardianEmailNotOnFile
+		}
 		if err := txRepo.CreateGuardian(ctx, guardian); err != nil {
 			return err
 		}

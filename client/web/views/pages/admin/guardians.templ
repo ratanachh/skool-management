@@ -36,7 +36,7 @@ templ Guardians(page layouts.AdminContext, data GuardiansData) {
 				} else if len(data.Guardians) == 0 {
 					@emptyNotice(i18n.T(lang, "admin.guardians.empty"))
 				} else {
-					<div class="overflow-x-auto mt-3">
+					<div class="hidden md:block overflow-x-auto mt-3">
 						<table data-testid="guardians-table" class="w-full text-sm text-left">
 							<thead class="text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
 								<tr>
@@ -54,26 +54,20 @@ templ Guardians(page layouts.AdminContext, data GuardiansData) {
 										<td class="px-4 sm:px-6 py-3 text-white font-medium break-words">
 											{ guardian.FullName() }
 											if guardian.IsPrimary {
-												<span data-primary class="ml-2 inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300">{ i18n.T(lang, "admin.guardians.primary") }</span>
+												<span class="ml-2">
+													@guardianPrimaryBadge(lang)
+												</span>
 											}
 										</td>
 										<td class="px-4 py-3 text-zinc-300">{ guardianRelationLabel(lang, guardian.Relationship) }</td>
 										<td class="px-4 py-3 text-zinc-300">{ orDash(guardian.Phone) }</td>
-										<td class="px-4 py-3 text-zinc-300 break-all">{ orDash(guardian.Email) }</td>
+										<td class="px-4 py-3 text-zinc-300 break-words">{ orDash(guardian.Email) }</td>
 										<td class="px-4 py-3">
-											if guardian.HasLogin() {
-												<span data-login="yes" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300">{ i18n.T(lang, "admin.guardians.hasLogin") }</span>
-											} else {
-												<span data-login="no" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-zinc-700/60 text-zinc-300">{ i18n.T(lang, "admin.guardians.noLogin") }</span>
-											}
+											@guardianLoginBadge(lang, guardian)
 										</td>
 										<td class="px-4 sm:px-6 py-3">
 											<div class="flex flex-wrap justify-end gap-2">
-												@academicRowButton(lang, guardianModalID("edit", i), "admin.guardians.edit", guardian.FullName())
-												if !guardian.IsPrimary {
-													@academicRowButton(lang, guardianModalID("primary", i), "admin.guardians.makePrimary", guardian.FullName())
-												}
-												@academicRowButton(lang, guardianModalID("unlink", i), "admin.guardians.unlink", guardian.FullName())
+												@guardianRowActions(lang, guardian, i)
 											</div>
 										</td>
 									</tr>
@@ -81,6 +75,35 @@ templ Guardians(page layouts.AdminContext, data GuardiansData) {
 							</tbody>
 						</table>
 					</div>
+					<ul class="md:hidden mt-3 divide-y divide-white/5" role="list" data-testid="guardians-cards">
+						for i, guardian := range data.Guardians {
+							<li class="p-4 space-y-3" data-guardian-card={ guardian.ID }>
+								<div class="flex items-start justify-between gap-3">
+									<div class="min-w-0">
+										<p class="text-sm font-semibold text-white break-words">{ guardian.FullName() }</p>
+										<p class="text-xs text-zinc-400">{ guardianRelationLabel(lang, guardian.Relationship) }</p>
+									</div>
+									if guardian.IsPrimary {
+										@guardianPrimaryBadge(lang)
+									}
+								</div>
+								<dl class="space-y-1 text-sm">
+									<div>
+										<dt class="text-xs text-zinc-400">{ i18n.T(lang, "common.phone") }</dt>
+										<dd class="text-zinc-300">{ orDash(guardian.Phone) }</dd>
+									</div>
+									<div>
+										<dt class="text-xs text-zinc-400">{ i18n.T(lang, "common.email") }</dt>
+										<dd class="text-zinc-300 break-words">{ orDash(guardian.Email) }</dd>
+									</div>
+								</dl>
+								@guardianLoginBadge(lang, guardian)
+								<div class="flex flex-wrap gap-2">
+									@guardianRowActions(lang, guardian, i)
+								</div>
+							</li>
+						}
+					</ul>
 				}
 				<div class="pb-4"></div>
 			</section>
@@ -208,4 +231,25 @@ templ guardianCheckbox(id string, name string, label string, checked bool) {
 		<input id={ id } type="checkbox" name={ name } value="true" checked?={ checked } class="w-4 h-4 rounded border-white/10 bg-zinc-900"/>
 		{ label }
 	</label>
+}
+
+templ guardianPrimaryBadge(lang string) {
+	<span data-primary class="inline-flex shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300">{ i18n.T(lang, "admin.guardians.primary") }</span>
+}
+
+templ guardianLoginBadge(lang string, guardian domain.Guardian) {
+	if guardian.HasLogin() {
+		<span data-login="yes" class="inline-flex whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300">{ i18n.T(lang, "admin.guardians.hasLogin") }</span>
+	} else {
+		<span data-login="no" class="inline-flex whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold bg-zinc-700/60 text-zinc-300">{ i18n.T(lang, "admin.guardians.noLogin") }</span>
+	}
+}
+
+// guardianRowActions opens the dialogs of the guardian at index; the table and the cards share them.
+templ guardianRowActions(lang string, guardian domain.Guardian, index int) {
+	@academicRowButton(lang, guardianModalID("edit", index), "admin.guardians.edit", guardian.FullName())
+	if !guardian.IsPrimary {
+		@academicRowButton(lang, guardianModalID("primary", index), "admin.guardians.makePrimary", guardian.FullName())
+	}
+	@academicRowButton(lang, guardianModalID("unlink", index), "admin.guardians.unlink", guardian.FullName())
 }

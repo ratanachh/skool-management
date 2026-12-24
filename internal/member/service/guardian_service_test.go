@@ -170,3 +170,33 @@ func TestGuardianEdits_EmitTheirEventsAndKeepTheLogin(t *testing.T) {
 		}
 	})
 }
+
+// Once an admin has unlinked a guardian, self-registration with the contact on the student record is
+// refused at both steps, and no guardian record is left behind.
+func TestLinkGuardianUser_AfterAnUnlinkCreatesNothing(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockMemberRepository()
+	svc := newMemberServiceForTest(repo)
+	birth := time.Date(2014, 5, 6, 0, 0, 0, 0, time.UTC)
+	repo.students["std-1"] = &domain.Student{
+		ID: "std-1", SchoolID: testSchoolID, AdmissionNumber: "ADM-1", FirstName: "Kid", LastName: "Lim", DateOfBirth: &birth,
+		GuardianEmail: "sam@example.com", Status: domain.StudentStatusEnrolled,
+	}
+	repo.guardians["grd-1"] = &domain.Guardian{ID: "grd-1", SchoolID: testSchoolID, FirstName: "Sam", LastName: "Lim", Relationship: "FATHER", Email: "sam@example.com"}
+	if err := svc.LinkGuardianToStudent(ctx, testSchoolID, "std-1", service.LinkGuardianDTO{GuardianID: "grd-1", Relationship: "FATHER"}); err != nil {
+		t.Fatalf("LinkGuardianToStudent() failed: %v", err)
+	}
+	if err := svc.UnlinkGuardianFromStudent(ctx, testSchoolID, "std-1", "grd-1"); err != nil {
+		t.Fatalf("UnlinkGuardianFromStudent() failed: %v", err)
+	}
+
+	if _, matched, err := svc.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2014-05-06", "sam@example.com"); err != nil || matched {
+		t.Errorf("VerifyGuardianClaim() after the unlink matched = %v (%v), want a refusal", matched, err)
+	}
+	if err := svc.LinkGuardianUser(ctx, testSchoolID, "std-1", "sam@example.com", "idp-sam", "Sam", "Lim"); !errors.Is(err, domain.ErrGuardianEmailNotOnFile) {
+		t.Errorf("LinkGuardianUser() after the unlink = %v, want ErrGuardianEmailNotOnFile", err)
+	}
+	if len(repo.guardians) != 1 || len(repo.links) != 0 {
+		t.Errorf("after the refusal there are %d guardians and %d links, want 1 and 0", len(repo.guardians), len(repo.links))
+	}
+}
