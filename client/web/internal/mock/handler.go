@@ -51,7 +51,7 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.MockMode && serveNotification(w, r) {
 		return
 	}
-	if h.cfg.MockMode && serveTimetablePeriods(w, r) {
+	if h.cfg.MockMode && (serveTimetablePeriods(w, r) || serveClassSubjectMappings(w, r)) {
 		return
 	}
 	if serveSchoolAdmin(w, r) {
