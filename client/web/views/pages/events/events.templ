@@ -1,0 +1,187 @@
+package events
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Events pages (INC5-07). The description is plain text: templ escapes it, so an event containing
+// markup shows that markup as text. No inline script.
+
+const monthLayout = "2006-01"
+
+// ReaderProps is what /parent/events, /student/events and /teacher/events render: a month of the
+// events the notification service lets the signed-in user read, newest first.
+type ReaderProps struct {
+	Role       string
+	Lang       string
+	UserName   string
+	SchoolName string
+	Month      time.Time
+	Events     []domain.CalendarEvent
+	Failed     bool
+	Location   *time.Location
+}
+
+// Path is the events page of the role for the shown month.
+func (p ReaderProps) Path() string {
+	return "/" + p.Role + "/events?month=" + p.Month.Format(monthLayout)
+}
+
+// ParseMonth reads a YYYY-MM month; anything else is the month of now. The result is the first day
+// of the month at midnight UTC.
+func ParseMonth(raw string, now time.Time) time.Time {
+	if month, err := time.Parse(monthLayout, strings.TrimSpace(raw)); err == nil && month.Year() >= 1970 && month.Year() <= 9999 {
+		return month
+	}
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// MonthOf is the YYYY-MM month an event starting at start falls in: an all-day event's own date, a
+// timed event's date in loc.
+func MonthOf(start time.Time, allDay bool, loc *time.Location) string {
+	if allDay || loc == nil {
+		return start.UTC().Format(monthLayout)
+	}
+	return start.In(loc).Format(monthLayout)
+}
+
+// MonthLabel is "December 2026" / "ធ្នូ 2026".
+func MonthLabel(lang string, month time.Time) string {
+	if lang == "km" {
+		return i18n.T(lang, "payroll.runs.monthName."+strconv.Itoa(int(month.Month()))) + " " + strconv.Itoa(month.Year())
+	}
+	return month.Format("January 2006")
+}
+
+// MonthLink is the page at base for the month delta months away from month.
+func MonthLink(base string, month time.Time, delta int) string {
+	return base + "?month=" + month.AddDate(0, delta, 0).Format(monthLayout)
+}
+
+// day is "28 Nov 2026" / "28 វិច្ឆិកា 2026".
+func day(lang string, at time.Time) string {
+	if lang == "km" {
+		return fmt.Sprintf("%d %s %d", at.Day(), i18n.T(lang, "payroll.runs.monthName."+strconv.Itoa(int(at.Month()))), at.Year())
+	}
+	return at.Format("2 Jan 2006")
+}
+
+// When is the event's dates: an all-day event's days, a timed event's days and times in loc.
+func When(lang string, ev domain.CalendarEvent, loc *time.Location) string {
+	if ev.IsAllDay {
+		first, last := ev.Days(loc)
+		if first.Equal(last) {
+			return day(lang, first) + " · " + i18n.T(lang, "events.allDay")
+		}
+		return day(lang, first) + " – " + day(lang, last) + " · " + i18n.T(lang, "events.allDay")
+	}
+	start, end := ev.StartDateTime, ev.EndDateTime
+	if loc != nil {
+		start, end = start.In(loc), end.In(loc)
+	}
+	if start.Format(time.DateOnly) == end.Format(time.DateOnly) {
+		return day(lang, start) + ", " + start.Format("15:04") + " – " + end.Format("15:04")
+	}
+	return day(lang, start) + ", " + start.Format("15:04") + " – " + day(lang, end) + ", " + end.Format("15:04")
+}
+
+// TypeKey is the i18n key of an event type.
+func TypeKey(eventType string) string {
+	return "events.type." + strings.ToLower(eventType)
+}
+
+// AudienceKey is the i18n key of an event's audience.
+func AudienceKey(audience string) string {
+	return "events.audience." + strings.ToLower(audience)
+}
+
+templ Reader(props ReaderProps) {
+	switch props.Role {
+		case "student":
+			@layouts.StudentLayout(i18n.T(props.Lang, "nav.events"), "events", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+		case "teacher":
+			@layouts.TeacherLayout(i18n.T(props.Lang, "nav.events"), "events", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+		default:
+			@layouts.ParentLayout(i18n.T(props.Lang, "nav.events"), "events", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+	}
+}
+
+templ readerBody(props ReaderProps) {
+	<div class="space-y-6">
+		@ui.PageHeader(i18n.T(props.Lang, "nav.events"), i18n.T(props.Lang, "events.readerSubtitle")) {
+			@SubscribeLink(props.Lang, "/"+props.Role+"/events/calendar.ics")
+		}
+		@MonthNav(props.Lang, "/"+props.Role+"/events", props.Month)
+		<section aria-label={ i18n.T(props.Lang, "events.listLabel") } data-testid="events">
+			if props.Failed {
+				@ui.ListError(props.Lang, props.Path())
+			} else if len(props.Events) == 0 {
+				@ui.ListEmpty(props.Lang, "events.empty", nil)
+			} else {
+				<ul class="space-y-3 sm:space-y-4">
+					for _, ev := range props.Events {
+						<li>
+							@Card(props.Lang, ev, props.Location) {
+							}
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	</div>
+}
+
+// SubscribeLink downloads the signed-in user's own calendar.ics.
+templ SubscribeLink(lang string, href string) {
+	<a href={ templ.SafeURL(href) } download data-testid="events-subscribe" title={ i18n.T(lang, "events.subscribe.help") } class="min-h-[44px] px-4 py-2 inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+		{ i18n.T(lang, "events.subscribe") }
+	</a>
+}
+
+// MonthNav is the month shown with links to the month before and after.
+templ MonthNav(lang string, base string, month time.Time) {
+	<nav aria-label={ i18n.T(lang, "events.monthNav") } class="flex items-center justify-between gap-2" data-testid="events-month">
+		<a href={ templ.SafeURL(MonthLink(base, month, -1)) } data-testid="events-prev" class="min-h-[44px] min-w-[44px] px-3 inline-flex items-center justify-center rounded-xl text-sm text-zinc-300 hover:bg-zinc-800">← { i18n.T(lang, "events.prevMonth") }</a>
+		<h3 class="text-base font-semibold text-white">{ MonthLabel(lang, month) }</h3>
+		<a href={ templ.SafeURL(MonthLink(base, month, 1)) } data-testid="events-next" class="min-h-[44px] min-w-[44px] px-3 inline-flex items-center justify-center rounded-xl text-sm text-zinc-300 hover:bg-zinc-800">{ i18n.T(lang, "events.nextMonth") } →</a>
+	</nav>
+}
+
+// Card is one event: title, type, dates, location, audience, the description as escaped text, and
+// whatever the page adds below it (the admin's actions).
+templ Card(lang string, ev domain.CalendarEvent, loc *time.Location) {
+	<article class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 sm:p-6 space-y-2" data-testid="event">
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			<h2 class="text-base font-bold text-white break-words min-w-0">{ ev.Title }</h2>
+			@ui.Badge(i18n.T(lang, TypeKey(ev.EventType)), "info")
+		</div>
+		<p class="text-xs text-zinc-400">
+			<time datetime={ ev.StartDateTime.UTC().Format(time.RFC3339) }>{ When(lang, ev, loc) }</time>
+			if ev.Location != "" {
+				<span>· { ev.Location }</span>
+			}
+		</p>
+		if ev.Description != "" {
+			<p class="text-sm text-zinc-200 whitespace-pre-line break-words" data-testid="event-description">{ ev.Description }</p>
+		}
+		<div class="flex flex-wrap items-center gap-2 pt-1">
+			@ui.Badge(i18n.T(lang, AudienceKey(ev.TargetAudience)), "neutral")
+		</div>
+		{ children... }
+	</article>
+}

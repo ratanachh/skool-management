@@ -1380,6 +1380,42 @@ func TestCommunicationHTTPHandler_EachRoleReadsOnlyItsAudience(t *testing.T) {
 	}
 }
 
+// Every role of each school reads only its own school's events, by list, by id and in calendar.ics,
+// whatever the other school's event is called or meant for.
+func TestCommunicationHTTPHandler_EventsAndCalendarStayInTheirSchool(t *testing.T) {
+	t.Parallel()
+	app := newGuardedApp(newMockCommunicationRepository())
+	ids := map[string]string{}
+	for school, admin := range map[string]caller{"school-a": schoolAdmin, "school-b": adminB} {
+		r := call(t, app, admin, "POST", "/api/v1/events", `{"title":"Event of `+school+`","target_audience":"ALL","start_datetime":"2026-12-01T08:00:00Z","end_datetime":"2026-12-01T09:00:00Z"}`)
+		if r.status != 201 {
+			t.Fatalf("seed %s: %d %s", school, r.status, r.raw)
+		}
+		ids[school] = r.dataField(t, "id").(string)
+	}
+	other := map[string]string{"school-a": "school-b", "school-b": "school-a"}
+	for _, school := range []string{"school-a", "school-b"} {
+		for _, role := range []string{"SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT"} {
+			who := caller{school: school, user: strings.ToLower(role) + "-of-" + school, role: role}
+			t.Run(school+" "+role, func(t *testing.T) {
+				t.Parallel()
+				r := call(t, app, who, "GET", "/api/v1/events", "")
+				if got := r.titles(t); strings.Join(got, ",") != "Event of "+school {
+					t.Errorf("events = %v", got)
+				}
+				if r := call(t, app, who, "GET", "/api/v1/events/"+ids[other[school]], ""); r.status != 404 {
+					t.Errorf("GET the other school's event = %d, want 404", r.status)
+				}
+				r = call(t, app, who, "GET", "/api/v1/events/calendar.ics", "")
+				if r.status != 200 || strings.Count(r.raw, "BEGIN:VEVENT") != 1 || !strings.Contains(r.raw, "SUMMARY:Event of "+school+"\r\n") ||
+					strings.Contains(r.raw, other[school]) || strings.Contains(r.raw, ids[other[school]]) {
+					t.Errorf("calendar feed = %d %q", r.status, r.raw)
+				}
+			})
+		}
+	}
+}
+
 func TestCommunicationHTTPHandler_EachRoleWritesOnlyWhatItOwns(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
