@@ -55,7 +55,7 @@ func (h *PageHandler) AdminEvents(c *fiber.Ctx) error {
 	defer cancel()
 
 	req := h.loadAdmin(ctx, c)
-	loc := noticeLocation(req.schoolZone())
+	loc, _ := h.schoolLocation(ctx, req.token) // a failed lookup is logged; the list still renders
 	data := admin.EventsData{Month: events.ParseMonth(c.Query("month"), time.Now().In(loc)), Location: loc}
 	if notice := c.Query("notice"); notice == "failed" {
 		data.Failure = i18n.T(req.page.Lang, "admin.saveFailed")
@@ -112,7 +112,10 @@ func (h *PageHandler) AdminCreateEvent(c *fiber.Ctx) error {
 	if !formtoken.Consume(userKey, eventNewForm, "", c.FormValue("form_token")) {
 		return fail(i18n.T(lang, "events.formExpired"))
 	}
-	loc := h.schoolLocation(ctx, token)
+	loc, err := h.schoolLocation(ctx, token)
+	if err != nil {
+		return fail(i18n.T(lang, "admin.saveFailed"))
+	}
 	event, invalid := eventRequest(eventFormValues(c), loc)
 	if invalid != "" {
 		return fail(i18n.T(lang, invalid))
@@ -144,9 +147,13 @@ func (h *PageHandler) AdminEventEdit(c *fiber.Ctx) error {
 	if err != nil {
 		return h.adminDetailError(c, req, "events", err)
 	}
+	loc, err := h.schoolLocation(ctx, req.token)
+	if err != nil {
+		return h.adminDetailError(c, req, "events", err)
+	}
 	return Render(c, admin.AdminEventEdit(req.page, admin.EventEditData{
 		Event:  *event,
-		Values: admin.EventValuesOf(*event, noticeLocation(req.schoolZone())),
+		Values: admin.EventValuesOf(*event, loc),
 		Token:  formtoken.Issue(userTokenKey(c), eventEditForm, event.ID),
 	}))
 }
@@ -187,7 +194,10 @@ func (h *PageHandler) AdminUpdateEvent(c *fiber.Ctx) error {
 	if !formtoken.Consume(userKey, eventEditForm, id, c.FormValue("form_token")) {
 		return fail(i18n.T(lang, "events.formExpired"))
 	}
-	loc := h.schoolLocation(ctx, token)
+	loc, err := h.schoolLocation(ctx, token)
+	if err != nil {
+		return fail(i18n.T(lang, "admin.saveFailed"))
+	}
 	event, invalid := eventRequest(eventFormValues(c), loc)
 	if invalid != "" {
 		return fail(i18n.T(lang, invalid))
@@ -252,7 +262,7 @@ func (h *PageHandler) EventReader(c *fiber.Ctx, role string) error {
 
 	lang, userName, schoolName := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
-	loc := h.schoolLocation(ctx, token)
+	loc, _ := h.schoolLocation(ctx, token) // a failed lookup is logged; the page still renders
 	props := events.ReaderProps{
 		Role: role, Lang: lang, UserName: userName, SchoolName: schoolName, Location: loc,
 		Month: events.ParseMonth(c.Query("month"), time.Now().In(loc)),
@@ -298,20 +308,15 @@ func (h *PageHandler) CalendarFeed(c *fiber.Ctx) error {
 }
 
 // schoolLocation is the school's time zone as the token's school reports it, or Asia/Phnom_Penh.
-func (h *PageHandler) schoolLocation(ctx context.Context, token string) *time.Location {
+// Every events page uses it, admin and reader alike, because it is the only zone source all school
+// roles may read; the school record can report another default. On an error the location is only good
+// for showing times: a form must not be filled or saved with it, or the event would move.
+func (h *PageHandler) schoolLocation(ctx context.Context, token string) (*time.Location, error) {
 	zone, err := h.client.GetSchoolTimezone(ctx, token)
 	if err != nil {
 		log.Printf("[events] fetch school time zone: %v", err)
 	}
-	return noticeLocation(zone)
-}
-
-// schoolZone is the admin's school time zone name, empty when the school could not be read.
-func (r adminRequest) schoolZone() string {
-	if r.school == nil {
-		return ""
-	}
-	return r.school.Regional.Timezone
+	return noticeLocation(zone), err
 }
 
 // monthEvents returns the events of month that the token may read, newest first. The service is

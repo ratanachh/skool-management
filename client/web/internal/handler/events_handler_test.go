@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -27,13 +28,16 @@ type fakeEventGateway struct {
 	bodies  map[string]map[string]any
 	tokens  map[string]string
 	fail    map[string]int
-	zone    string
+	// zone is what /tenants/me/currency reports to every role, recordZone what the school record
+	// (/tenants/me) reports to the admin.
+	zone       string
+	recordZone string
 }
 
 func newFakeEventGateway(events ...domain.CalendarEvent) *fakeEventGateway {
 	return &fakeEventGateway{
 		events: events, queries: map[string]url.Values{}, bodies: map[string]map[string]any{},
-		tokens: map[string]string{}, fail: map[string]int{}, zone: "Asia/Phnom_Penh",
+		tokens: map[string]string{}, fail: map[string]int{}, zone: "Asia/Phnom_Penh", recordZone: "UTC",
 	}
 }
 
@@ -48,7 +52,7 @@ func (g *fakeEventGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.tokens[call] = r.Header.Get("Authorization")
 	status := g.fail[call]
 	events := append([]domain.CalendarEvent{}, g.events...)
-	zone := g.zone
+	zone, recordZone := g.zone, g.recordZone
 	g.mu.Unlock()
 
 	if status != 0 {
@@ -75,6 +79,8 @@ func (g *fakeEventGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case call == "GET /api/v1/tenants/me/currency":
 		data = map[string]string{"currency": "USD", "timezone": zone}
+	case call == "GET /api/v1/tenants/me":
+		data = domain.SchoolTenant{Regional: domain.TenantRegional{Timezone: recordZone}}
 	case call == "POST /api/v1/events":
 		w.WriteHeader(http.StatusCreated)
 		data = domain.CalendarEvent{ID: "e-new"}
@@ -409,5 +415,99 @@ func TestAdminEvents_EditAndDelete(t *testing.T) {
 	resp, _ = adminRequest(t, app, http.MethodGet, "/admin/events/nope", nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown event status = %d", resp.StatusCode)
+	}
+}
+
+// eventFieldRe matches the date and time inputs of the event form with their values.
+var eventFieldRe = regexp.MustCompile(`name="((?:start|end)_(?:date|time))" value="([^"]*)"`)
+
+// Saving the edit form as it was shown keeps the event's times, however often it is saved, also when
+// the school record reports another zone than the one the events pages use.
+func TestAdminEvents_UnchangedEditKeepsTheTime(t *testing.T) {
+	for _, zone := range []string{"", "Asia/Phnom_Penh", "America/New_York"} {
+		t.Run("zone "+zone, func(t *testing.T) {
+			start := time.Date(2026, 12, 31, 17, 30, 0, 0, time.UTC)
+			end := start.Add(90 * time.Minute)
+			gw := newFakeEventGateway(domain.CalendarEvent{ID: "e-1", Title: "Countdown", EventType: "ACTIVITY", StartDateTime: start, EndDateTime: end, TargetAudience: "ALL"})
+			gw.zone = zone
+			app := adminApp(t, gw)
+			for save := 1; save <= 2; save++ {
+				_, page := adminRequest(t, app, http.MethodGet, "/admin/events/e-1", nil)
+				form := url.Values{"title": {"Countdown"}, "event_type": {"ACTIVITY"}, "audience": {"ALL"}}
+				for _, field := range eventFieldRe.FindAllStringSubmatch(page, -1) {
+					form.Set(field[1], field[2])
+				}
+				if form.Get("start_date") == "" || form.Get("start_time") == "" || form.Get("end_date") == "" || form.Get("end_time") == "" {
+					t.Fatalf("save %d: the edit form shows %v", save, form)
+				}
+				form.Set("form_token", noticeFormToken(t, app, "/admin/events/e-1", "/admin/events/e-1"))
+				resp, body := adminRequest(t, app, http.MethodPost, "/admin/events/e-1", form)
+				if resp.Header.Get("HX-Redirect") == "" {
+					t.Fatalf("save %d was refused: %s", save, body)
+				}
+				sent, _, _ := gw.sent("PUT /api/v1/events/e-1")
+				if sent["start_datetime"] != start.Format(time.RFC3339) || sent["end_datetime"] != end.Format(time.RFC3339) {
+					t.Fatalf("save %d moved the event to %v - %v", save, sent["start_datetime"], sent["end_datetime"])
+				}
+			}
+		})
+	}
+}
+
+// Without the school's zone a form's times can't be read, so the edit form is not shown and nothing
+// is saved, rather than moving the event to the fallback zone.
+func TestAdminEvents_UnknownZoneSavesNothing(t *testing.T) {
+	gw := newFakeEventGateway(sampleEvents()...)
+	gw.zone = "America/New_York"
+	app := adminApp(t, gw)
+	newToken := noticeFormToken(t, app, "/admin/events", "/admin/events")
+	editToken := noticeFormToken(t, app, "/admin/events/e-1", "/admin/events/e-1")
+	gw.mu.Lock()
+	gw.fail["GET /api/v1/tenants/me/currency"] = http.StatusInternalServerError
+	gw.mu.Unlock()
+
+	resp, _ := adminRequest(t, app, http.MethodGet, "/admin/events/e-1", nil)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("edit page status = %d", resp.StatusCode)
+	}
+	for path, token := range map[string]string{"/admin/events": newToken, "/admin/events/e-1": editToken} {
+		form := url.Values{"title": {"Parent meeting"}, "event_type": {"MEETING"}, "audience": {"ALL"}, "start_date": {"2026-12-03"}, "start_time": {"08:00"}, "end_time": {"09:30"}, "form_token": {token}}
+		_, body := adminRequest(t, app, http.MethodPost, path, form)
+		assertContains(t, body, "Your changes couldn&#39;t be saved")
+	}
+	if gw.called("POST /api/v1/events") || gw.called("PUT /api/v1/events/e-1") {
+		t.Error("an event was saved without the school's zone")
+	}
+}
+
+// The admin and the readers see a timed event in the same month at the same time, on both sides of
+// midnight at the end of a month, whatever zone the school record reports.
+func TestAdminEvents_MonthAgreesWithTheReaders(t *testing.T) {
+	event := func(id string, title string, start time.Time) domain.CalendarEvent {
+		return domain.CalendarEvent{ID: id, Title: title, EventType: "ACTIVITY", StartDateTime: start, EndDateTime: start.Add(20 * time.Minute), TargetAudience: "ALL"}
+	}
+	gw := newFakeEventGateway(
+		event("before", "Before midnight", time.Date(2026, 12, 31, 16, 30, 0, 0, time.UTC)),
+		event("after", "After midnight", time.Date(2026, 12, 31, 17, 30, 0, 0, time.UTC)),
+	)
+	gw.zone = "" // no saved zone: the pages use Asia/Phnom_Penh (UTC+7), the record says UTC
+	admin, parent := adminApp(t, gw), parentApp(t, gw)
+	tests := []struct {
+		month  string
+		shown  []string
+		hidden string
+	}{
+		{month: "2026-12", shown: []string{"Before midnight", "31 Dec 2026, 23:30 – 23:50"}, hidden: "After midnight"},
+		{month: "2027-01", shown: []string{"After midnight", "1 Jan 2027, 00:30 – 00:50"}, hidden: "Before midnight"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.month, func(t *testing.T) {
+			_, adminBody := adminRequest(t, admin, http.MethodGet, "/admin/events?month="+tt.month, nil)
+			_, readerBody := getAs(t, parent, "parent", "/parent/events?month="+tt.month)
+			for _, body := range []string{adminBody, readerBody} {
+				assertContains(t, body, tt.shown...)
+				assertNotContains(t, body, tt.hidden)
+			}
+		})
 	}
 }
