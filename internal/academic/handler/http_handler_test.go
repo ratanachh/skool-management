@@ -58,6 +58,8 @@ func newAcademicServiceForTest(repo domain.AcademicRepository) *service.Academic
 type mockStaffDirectory struct {
 	exists func(schoolID string, staffID string) bool
 	err    error
+	// teachers says who is an active teacher; nil makes every existing staff member one.
+	teachers func(schoolID string, staffID string) bool
 	// byUser answers StaffByUser; nil knows no user. byUserErr fails it.
 	byUser    func(schoolID string, userID string) string
 	byUserErr error
@@ -76,6 +78,20 @@ func (d *mockStaffDirectory) StaffByUser(_ context.Context, schoolID string, use
 		return "", nil
 	}
 	return d.byUser(schoolID, userID), nil
+}
+
+func (d *mockStaffDirectory) ActiveTeachers(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	existing, err := d.ExistingStaff(ctx, schoolID, staffIDs)
+	if err != nil || d.teachers == nil {
+		return existing, err
+	}
+	var teachers []string
+	for _, id := range existing {
+		if d.teachers(schoolID, id) {
+			teachers = append(teachers, id)
+		}
+	}
+	return teachers, nil
 }
 
 func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, staffIDs []string) ([]string, error) {

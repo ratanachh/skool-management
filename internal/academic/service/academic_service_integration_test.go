@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -166,7 +167,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 10. Test Class Timetable Grid in Real Postgres
-	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, newClass.ID, "")
+	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, newClass.ID, "", "", "")
 	if err != nil {
 		t.Fatalf("GetClassTimetableGrid() failed in real postgres: %v", err)
 	}
@@ -510,5 +511,204 @@ func TestDemoSeed_FreshSchoolGetsOneCurrentYearAndTermUnderTheOneCurrentRule(t *
 		if n := countRows(t, pool, `SELECT count(*) FROM academic_terms WHERE school_id = 'seed' AND is_current`); n != 1 {
 			t.Errorf("run %d: %d current terms, want 1", run+1, n)
 		}
+	}
+}
+
+// timetableStack is newParentStack with schools "a" and "b", each with a current year, and the service
+// and teacher-scope service over the same database. Each school's teacher is "<school>-staff", whose
+// login is "<school>-user".
+func timetableStack(t *testing.T) (*parentStack, *service.AcademicService, *service.TeacherScopeService) {
+	t.Helper()
+	s := newParentStack(t)
+	for _, school := range []string{"a", "b"} {
+		s.addSchool(t, school)
+		s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = $1::text || '-year'`, school)
+	}
+	staff := &mockStaffDirectory{exists: func(schoolID string, staffID string) bool { return staffID == schoolID+"-staff" },
+		byUser: func(schoolID string, userID string) string {
+			if userID == schoolID+"-user" {
+				return schoolID + "-staff"
+			}
+			return ""
+		}}
+	svc := service.NewAcademicService(s.repo, s.repo, outbox.NewStore(), service.WithStaffDirectory(staff))
+	return s, svc, service.NewTeacherScopeService(s.repo, s.repo, staff)
+}
+
+// lesson is a Monday first-period slot of school's class section and subject, taught by its teacher.
+func lesson(school string, subject string, room string) service.AssignSlotDTO {
+	return service.AssignSlotDTO{AcademicYearID: school + "-year", AcademicTermID: school + "-term", ClassID: school + "-class",
+		SectionID: school + "-section", SubjectID: school + subject, TeacherID: school + "-staff", PeriodID: school + "-period",
+		DayOfWeek: domain.DayMonday, RoomNumber: room}
+}
+
+// A timetable lesson gives its teacher the class and subject (ADR-004); removing the lesson takes that
+// access away again unless something else still grants it, and no school can remove another's lesson.
+func TestTimetableSlotRemovalRevokesTheTeachersAccess(t *testing.T) {
+	s, svc, scopes := timetableStack(t)
+	ctx := context.Background()
+	canTeach := func(school string, classID string) bool {
+		t.Helper()
+		scope, err := scopes.ResolveTeacherScope(ctx, school, school+"-user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return scope.CanTeach(classID, school+"-section", school+"-subject")
+	}
+	if canTeach("a", "a-class") {
+		t.Fatal("the teacher can teach the class before any lesson")
+	}
+	slot, err := svc.AssignSlot(ctx, "a", "actor", lesson("a", "-subject", "R1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !canTeach("a", "a-class") {
+		t.Fatal("the lesson did not give its teacher the class")
+	}
+	if canTeach("b", "a-class") {
+		t.Error("another school's teacher gained school a's class")
+	}
+
+	t.Run("another school cannot remove the lesson", func(t *testing.T) {
+		if err := svc.DeleteSlot(ctx, "b", "actor", slot.ID); !errors.Is(err, domain.ErrSlotNotFound) {
+			t.Errorf("delete from school b = %v, want %v", err, domain.ErrSlotNotFound)
+		}
+		if !canTeach("a", "a-class") {
+			t.Error("school b's delete took school a's teacher's access")
+		}
+	})
+	t.Run("removing the only grant removes the access", func(t *testing.T) {
+		if err := svc.DeleteSlot(ctx, "a", "actor", slot.ID); err != nil {
+			t.Fatal(err)
+		}
+		if canTeach("a", "a-class") {
+			t.Error("the teacher still teaches the class after its only lesson was removed")
+		}
+	})
+	t.Run("a mapping that still grants the class keeps the access", func(t *testing.T) {
+		s.exec(t, `INSERT INTO class_subject_mappings (id, school_id, class_id, subject_id, teacher_id)
+			VALUES ('a-mapping', 'a', 'a-class', 'a-subject', 'a-staff')`)
+		slot, err := svc.AssignSlot(ctx, "a", "actor", lesson("a", "-subject", "R1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.DeleteSlot(ctx, "a", "actor", slot.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !canTeach("a", "a-class") {
+			t.Error("removing the lesson took the access the mapping grants")
+		}
+	})
+}
+
+// A lesson that replaces another is booked in one step: the old lesson goes and the new one stays, and
+// when the booking is refused the old lesson stays as it was.
+func TestAssignSlot_ReplacingKeepsTheOldLessonOnFailure(t *testing.T) {
+	s, svc, _ := timetableStack(t)
+	ctx := context.Background()
+	slots := func(school string) string {
+		t.Helper()
+		var got string
+		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(string_agg(subject_id || ':' || COALESCE(room_number, ''), ',' ORDER BY subject_id, room_number), '')
+			FROM timetable_slots WHERE school_id = $1`, school).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	old, err := svc.AssignSlot(ctx, "a", "actor", lesson("a", "-subject", "R1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.AssignSlot(ctx, "b", "actor", lesson("b", "-subject", "R1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another class of school a holds room R2 in the same period.
+	busy := lesson("a", "-subject", "R2")
+	busy.ClassID, busy.SectionID, busy.TeacherID = "a-class2", "a-section2", ""
+	if _, err := svc.AssignSlot(ctx, "a", "actor", busy); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		replaces string
+		dto      service.AssignSlotDTO
+		want     error
+	}{
+		{"a clash keeps the old lesson", old.ID, lesson("a", "-subject2", "R2"), domain.ErrRoomConflict},
+		{"a missing lesson changes nothing", "none", lesson("a", "-subject2", "R1"), domain.ErrSlotNotFound},
+		{"another school's lesson changes nothing", other.ID, lesson("a", "-subject2", "R3"), domain.ErrSlotNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := slots("a") + "|" + slots("b")
+			tt.dto.ReplacesSlotID = tt.replaces
+			if _, err := svc.AssignSlot(ctx, "a", "actor", tt.dto); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if after := slots("a") + "|" + slots("b"); after != before {
+				t.Errorf("slots changed on a refused replace: %s, want %s", after, before)
+			}
+		})
+	}
+	t.Run("the same cell with another subject replaces the lesson", func(t *testing.T) {
+		dto := lesson("a", "-subject2", "R1")
+		dto.ReplacesSlotID = old.ID
+		if _, err := svc.AssignSlot(ctx, "a", "actor", dto); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := slots("a"), "a-subject:R2,a-subject2:R1"; got != want {
+			t.Errorf("school a's slots = %s, want %s", got, want)
+		}
+		if got, want := slots("b"), "b-subject:R1"; got != want {
+			t.Errorf("school b's slots = %s, want %s", got, want)
+		}
+	})
+}
+
+// The grid of a year and term holds that term's lessons and the year's whole-year lessons only, and
+// never another school's.
+func TestClassTimetableGrid_KeepsTheChosenYearAndTerm(t *testing.T) {
+	s, svc, _ := timetableStack(t)
+	ctx := context.Background()
+	for _, row := range [][]string{
+		{"a-in-term", "a", "a-year", "a-term", "MONDAY"},
+		{"a-whole-year", "a", "a-year", "", "TUESDAY"},
+		{"a-other-year", "a", "a-year2", "a-term2", "WEDNESDAY"},
+		{"b-in-term", "b", "b-year", "b-term", "MONDAY"},
+	} {
+		s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, academic_term_id, class_id, section_id, subject_id, period_id, day_of_week)
+			VALUES ($1::text, $2::text, $3::text, NULLIF($4::text, ''), $2::text || '-class', $2::text || '-section', $2::text || '-subject', $2::text || '-period', $5::text)`,
+			row[0], row[1], row[2], row[3], row[4])
+	}
+	ids := func(grid *domain.TimetableGrid) []string {
+		var got []string
+		for _, day := range grid.Days {
+			for _, slot := range grid.Schedule[day] {
+				got = append(got, slot.ID)
+			}
+		}
+		return got
+	}
+	for _, tt := range []struct {
+		name, year, term string
+		want             []string
+	}{
+		{"year and term", "a-year", "a-term", []string{"a-in-term", "a-whole-year"}},
+		{"year only", "a-year", "", []string{"a-in-term", "a-whole-year"}},
+		{"another year", "a-year2", "a-term2", []string{"a-other-year"}},
+		{"another school's year", "b-year", "b-term", nil},
+		{"no filter", "", "", []string{"a-in-term", "a-whole-year", "a-other-year"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			grid, err := svc.GetClassTimetableGrid(ctx, "a", "a-class", "a-section", tt.year, tt.term)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ids(grid); !slices.Equal(got, tt.want) {
+				t.Errorf("grid slots = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

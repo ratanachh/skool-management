@@ -15,7 +15,13 @@ var (
 	ErrInvalidMarksThreshold = apperr.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
 	ErrInvalidCreditHours    = apperr.New("credit hours and weekly periods must be positive")
 	ErrMappingNotFound       = apperr.New("curriculum mapping not found")
-	ErrSubjectNameKmTooLong  = apperr.New("khmer name must be at most 100 characters")
+	// ErrDuplicateMapping refuses a second mapping of the same teacher (or of no teacher) to the same
+	// subject of the same class or section.
+	ErrDuplicateMapping = apperr.New("this teacher is already mapped to that subject of the class or section")
+	// ErrNotActiveTeacher refuses a mapping that names a staff member who is not an active teacher of
+	// the school: another role, a teacher on leave or gone, or no staff member at all.
+	ErrNotActiveTeacher     = apperr.New("teacher must be an active teacher of the school")
+	ErrSubjectNameKmTooLong = apperr.New("khmer name must be at most 100 characters")
 	// ErrSubjectArchived refuses a new academic use (mapping, slot, lesson plan, study material) of an
 	// archived subject. Existing uses stay as they are.
 	ErrSubjectArchived = apperr.New("subject is archived")

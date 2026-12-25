@@ -143,7 +143,7 @@ func conflictStatus(err error, fallback int) int {
 		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict),
 		errors.Is(err, domain.ErrYearOverlap), errors.Is(err, domain.ErrDuplicateSubjectCode),
 		errors.Is(err, domain.ErrYearExcludesTerms), errors.Is(err, domain.ErrPeriodOverlap),
-		errors.Is(err, domain.ErrPeriodInUse):
+		errors.Is(err, domain.ErrPeriodInUse), errors.Is(err, domain.ErrDuplicateMapping):
 		return fiber.StatusConflict
 	default:
 		return fallback

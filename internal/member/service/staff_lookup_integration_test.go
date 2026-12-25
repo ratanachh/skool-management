@@ -66,3 +66,40 @@ func TestPostgresExistingStaffIDs_WithTestcontainers(t *testing.T) {
 		}
 	}
 }
+
+// Only an ACTIVE TEACHER of the asked school is an active teacher: another role, another status and
+// another school's teacher are not.
+func TestPostgresActiveTeacherIDs_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	defer cleanup()
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresMemberRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+	for _, staff := range []domain.StaffMember{
+		{ID: "a-teacher", SchoolID: "a", EmployeeCode: "1", Email: "1@a", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive},
+		{ID: "a-leave", SchoolID: "a", EmployeeCode: "2", Email: "2@a", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusOnLeave},
+		{ID: "a-gone", SchoolID: "a", EmployeeCode: "3", Email: "3@a", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusTerminated},
+		{ID: "a-clerk", SchoolID: "a", EmployeeCode: "4", Email: "4@a", Role: domain.StaffRoleStaff, Status: domain.StaffStatusActive},
+		{ID: "b-teacher", SchoolID: "b", EmployeeCode: "1", Email: "1@b", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive},
+	} {
+		if err := repo.CreateStaff(ctx, &staff); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := svc.ActiveTeacherIDs(ctx, "a", []string{"b-teacher", "a-clerk", "a-gone", "a-leave", "a-teacher", "nobody"})
+	if err != nil || !slices.Equal(got, []string{"a-teacher"}) {
+		t.Errorf("ActiveTeacherIDs = %v, %v, want a-teacher", got, err)
+	}
+	if got, err := svc.ActiveTeacherIDs(ctx, "b", []string{"a-teacher"}); err != nil || len(got) != 0 {
+		t.Errorf("another school's teacher: got %v, %v, want none", got, err)
+	}
+	if _, err := svc.ActiveTeacherIDs(ctx, "a", nil); err == nil {
+		t.Error("no IDs: want an error")
+	}
+}

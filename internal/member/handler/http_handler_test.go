@@ -1225,6 +1225,49 @@ func TestStaffExists_AnswersForTheTokensSchoolOnly(t *testing.T) {
 	}
 }
 
+// Only an ACTIVE TEACHER of the service token's school is an active teacher, and only academic-service
+// may ask.
+func TestActiveTeachers_AnswersOnlyActiveTeachersOfTheTokensSchool(t *testing.T) {
+	repo := newMockMemberRepository()
+	repo.staff["teacher"] = &domain.StaffMember{ID: "teacher", SchoolID: "school-own", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive}
+	repo.staff["accountant"] = &domain.StaffMember{ID: "accountant", SchoolID: "school-own", Role: domain.StaffRoleAccountant, Status: domain.StaffStatusActive}
+	repo.staff["left"] = &domain.StaffMember{ID: "left", SchoolID: "school-own", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusTerminated}
+	repo.staff["other"] = &domain.StaffMember{ID: "other", SchoolID: "school-other", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive}
+	app := setupMemberServiceApp(t, repo)
+	for _, tt := range []struct {
+		name   string
+		caller string
+		body   string
+		status int
+		answer string
+	}{
+		{"only the active teacher", "academic-service", `{"staff_ids":["other","left","accountant","teacher","teacher"],"school_id":"school-other"}`, 200, `{"success":true,"data":{"active_teachers":["teacher"]}}`},
+		{"none is an empty list", "academic-service", `{"staff_ids":["accountant"]}`, 200, `{"success":true,"data":{"active_teachers":[]}}`},
+		{"empty list", "academic-service", `{"staff_ids":[]}`, 400, `{"success":false,"error":"between 1 and 20 staff ids are required"}`},
+		{"another service", "finance-service", `{"staff_ids":["teacher"]}`, 403, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			token, err := servicetokentest.ServiceSigner(tt.caller).Sign("member-service", "school-own")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/api/v1/internal/staff/active-teachers", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(servicetoken.Header, token)
+			req.Header.Set("X-Tenant-ID", "school-other")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tt.status || (tt.answer != "" && string(answer) != tt.answer) {
+				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
+			}
+		})
+	}
+}
+
 // memberRequest is one call through the member routes. An empty tenantID means the Greenwood
 // tenant, an empty role a school admin; userID "none" sends no identity.
 type memberRequest struct {
@@ -1412,6 +1455,7 @@ func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
 		"GET /api/v1/internal/staff/by-user/:userId":         recordCallers,
 		"GET /api/v1/internal/staff/payroll-by-user/:userId": {"payroll-service"},
 		"POST /api/v1/internal/staff/exists":                 recordCallers,
+		"POST /api/v1/internal/staff/active-teachers":        {"academic-service"},
 		"POST /api/v1/internal/staff/payroll-profiles":       {"payroll-service"},
 		"POST /api/v1/internal/staff/approved-leaves":        {"payroll-service"},
 	}

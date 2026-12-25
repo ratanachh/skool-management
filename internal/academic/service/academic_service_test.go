@@ -61,6 +61,8 @@ func newAcademicServiceForTest(repo domain.AcademicRepository) *service.Academic
 type mockStaffDirectory struct {
 	exists func(schoolID string, staffID string) bool
 	err    error
+	// teachers says who is an active teacher; nil makes every existing staff member one.
+	teachers func(schoolID string, staffID string) bool
 	// byUser answers StaffByUser; nil knows no user. byUserErr fails it.
 	byUser    func(schoolID string, userID string) string
 	byUserErr error
@@ -79,6 +81,20 @@ func (d *mockStaffDirectory) StaffByUser(_ context.Context, schoolID string, use
 		return "", nil
 	}
 	return d.byUser(schoolID, userID), nil
+}
+
+func (d *mockStaffDirectory) ActiveTeachers(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	existing, err := d.ExistingStaff(ctx, schoolID, staffIDs)
+	if err != nil || d.teachers == nil {
+		return existing, err
+	}
+	var teachers []string
+	for _, id := range existing {
+		if d.teachers(schoolID, id) {
+			teachers = append(teachers, id)
+		}
+	}
+	return teachers, nil
 }
 
 func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, staffIDs []string) ([]string, error) {
@@ -848,8 +864,13 @@ func TestAcademicService_CreatesThatNameStaff(t *testing.T) {
 				repo.lockErr = tt.lockErr
 				events := &mockOutboxAppender{}
 				svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(tt.directory))
-				if err := call(svc, tt.staffID); !errors.Is(err, tt.want) {
-					t.Fatalf("err = %v, want %v", err, tt.want)
+				wantErr := tt.want
+				if create == "mapping" && errors.Is(wantErr, domain.ErrStaffNotFound) {
+					// A mapping names a teacher: a staff member it cannot find is not an active teacher.
+					wantErr = domain.ErrNotActiveTeacher
+				}
+				if err := call(svc, tt.staffID); !errors.Is(err, wantErr) {
+					t.Fatalf("err = %v, want %v", err, wantErr)
 				}
 				rows := len(repo.sections) + len(repo.mappings) + len(repo.slots) + len(repo.plans) + len(repo.materials)
 				want := 0
@@ -951,6 +972,10 @@ func TestAcademicCreates_StaffAnswerForAnotherIDIsNotUsed(t *testing.T) {
 
 // otherStaffDirectory answers every lookup with staff members nobody asked for.
 type otherStaffDirectory struct{}
+
+func (otherStaffDirectory) ActiveTeachers(context.Context, string, []string) ([]string, error) {
+	return []string{"a-staff", "B-STAFF", "b-staff "}, nil
+}
 
 func (otherStaffDirectory) ExistingStaff(context.Context, string, []string) ([]string, error) {
 	return []string{"a-staff", "B-STAFF", "b-staff "}, nil

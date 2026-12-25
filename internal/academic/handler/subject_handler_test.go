@@ -293,7 +293,7 @@ func TestSubjectRoutes_RefusedRequests(t *testing.T) {
 		{"a malformed mapping is a bad request", adminA, "POST", "/curriculum/mappings", `[]`, 400, "Invalid request payload"},
 		{"a subject without a code is refused", adminA, "POST", "/subjects", strings.Replace(subjectBody, "HIST", "", 1), 400, "code and name are required"},
 		{"max marks below pass marks are refused", adminA, "POST", "/subjects", strings.Replace(subjectBody, `"max_marks":100`, `"max_marks":30`, 1), 400, "invalid marks"},
-		{"a mapping to an unknown teacher is refused", adminA, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a","teacher_id":"stf-b1"}`, 400, "staff member not found"},
+		{"a mapping to an unknown teacher is refused", adminA, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a","teacher_id":"stf-b1"}`, 400, "teacher must be an active teacher of the school"},
 		{"a missing subject is not found", adminA, "GET", "/subjects/none", "", 404, "subject not found"},
 		{"another school's subject is not found", teachB1, "GET", "/subjects/math-a", "", 404, "subject not found"},
 		{"deleting a missing mapping is not found", adminA, "DELETE", "/curriculum/mappings/none", "", 404, "not found"},

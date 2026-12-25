@@ -289,6 +289,24 @@ func (c *Client) ExistingStaff(ctx context.Context, schoolID string, staffIDs []
 	return result.Existing, nil
 }
 
+// ActiveTeachers returns which of staffIDs (1 to 20) are ACTIVE teachers of the school. Only
+// academic-service may ask. Every failure is an error, so callers that check IDs with it fail closed.
+func (c *Client) ActiveTeachers(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	if schoolID == "" || len(staffIDs) == 0 {
+		return nil, fmt.Errorf("school_id and staff_ids are required")
+	}
+	var result struct {
+		ActiveTeachers []string `json:"active_teachers"`
+	}
+	if err := c.post(ctx, schoolID, "/staff/active-teachers", map[string][]string{"staff_ids": staffIDs}, &result); err != nil {
+		return nil, err
+	}
+	if result.ActiveTeachers == nil {
+		return nil, fmt.Errorf("member-service active-teachers answered without a list")
+	}
+	return result.ActiveTeachers, nil
+}
+
 // post sends an authenticated POST to member-service's internal path and decodes the response's
 // data into out, which may be nil.
 func (c *Client) post(ctx context.Context, schoolID string, path string, body any, out any) error {

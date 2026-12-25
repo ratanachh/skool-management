@@ -214,7 +214,7 @@ func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID strin
 	if dto.TeacherID != nil {
 		teacherID = *dto.TeacherID
 	}
-	if err := s.checkStaff(ctx, schoolID, teacherID); err != nil {
+	if err := s.checkActiveTeacher(ctx, schoolID, teacherID); err != nil {
 		return nil, err
 	}
 

@@ -200,6 +200,8 @@ type OutboxAppender interface {
 type StaffDirectory interface {
 	StaffResolver
 	ExistingStaff(ctx context.Context, schoolID string, staffIDs []string) ([]string, error)
+	// ActiveTeachers returns which of staffIDs are ACTIVE teachers of the school.
+	ActiveTeachers(ctx context.Context, schoolID string, staffIDs []string) ([]string, error)
 }
 
 // LearnerDirectory tells which students a student or parent user may see and where those students
@@ -275,6 +277,29 @@ func (s *AcademicService) checkStaff(ctx context.Context, schoolID string, staff
 	}
 	if !slices.Contains(existing, staffID) {
 		return domain.ErrStaffNotFound
+	}
+	return nil
+}
+
+// checkActiveTeacher refuses a teacherID that is not an ACTIVE TEACHER of the school in
+// member-service (ErrNotActiveTeacher). "" names no teacher and passes. It fails closed: when
+// member-service cannot answer, the request is refused with ErrStaffLookupUnavailable.
+func (s *AcademicService) checkActiveTeacher(ctx context.Context, schoolID string, teacherID string) error {
+	if teacherID == "" {
+		return nil
+	}
+	if !staffRefPattern.MatchString(teacherID) {
+		return domain.ErrNotActiveTeacher
+	}
+	if s.staff == nil {
+		return fmt.Errorf("%w: staff directory is not configured", domain.ErrStaffLookupUnavailable)
+	}
+	teachers, err := s.staff.ActiveTeachers(ctx, schoolID, []string{teacherID})
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrStaffLookupUnavailable, err)
+	}
+	if !slices.Contains(teachers, teacherID) {
+		return domain.ErrNotActiveTeacher
 	}
 	return nil
 }
