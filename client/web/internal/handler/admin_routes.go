@@ -6,6 +6,7 @@ import "github.com/gofiber/fiber/v2"
 func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	adminGroup.Get("/", h.AdminOverview)
 	h.setupAdminNoticeRoutes(adminGroup)
+	h.setupAdminEventRoutes(adminGroup)
 
 	adminGroup.Get("/students", h.AdminStudents)
 	adminGroup.Get("/students/table", h.AdminStudentsTable)

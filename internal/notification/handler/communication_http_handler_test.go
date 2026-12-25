@@ -1380,6 +1380,82 @@ func TestCommunicationHTTPHandler_EachRoleReadsOnlyItsAudience(t *testing.T) {
 	}
 }
 
+// Every role of each school reads only its own school's events, by list, by id and in calendar.ics,
+// whatever the other school's event is called or meant for.
+func TestCommunicationHTTPHandler_EventsAndCalendarStayInTheirSchool(t *testing.T) {
+	t.Parallel()
+	app := newGuardedApp(newMockCommunicationRepository())
+	ids := map[string]string{}
+	for school, admin := range map[string]caller{"school-a": schoolAdmin, "school-b": adminB} {
+		r := call(t, app, admin, "POST", "/api/v1/events", `{"title":"Event of `+school+`","target_audience":"ALL","start_datetime":"2026-12-01T08:00:00Z","end_datetime":"2026-12-01T09:00:00Z"}`)
+		if r.status != 201 {
+			t.Fatalf("seed %s: %d %s", school, r.status, r.raw)
+		}
+		ids[school] = r.dataField(t, "id").(string)
+	}
+	other := map[string]string{"school-a": "school-b", "school-b": "school-a"}
+	for _, school := range []string{"school-a", "school-b"} {
+		for _, role := range []string{"SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT"} {
+			who := caller{school: school, user: strings.ToLower(role) + "-of-" + school, role: role}
+			t.Run(school+" "+role, func(t *testing.T) {
+				t.Parallel()
+				r := call(t, app, who, "GET", "/api/v1/events", "")
+				if got := r.titles(t); strings.Join(got, ",") != "Event of "+school {
+					t.Errorf("events = %v", got)
+				}
+				if r := call(t, app, who, "GET", "/api/v1/events/"+ids[other[school]], ""); r.status != 404 {
+					t.Errorf("GET the other school's event = %d, want 404", r.status)
+				}
+				r = call(t, app, who, "GET", "/api/v1/events/calendar.ics", "")
+				if r.status != 200 || strings.Count(r.raw, "BEGIN:VEVENT") != 1 || !strings.Contains(r.raw, "SUMMARY:Event of "+school+"\r\n") ||
+					strings.Contains(r.raw, other[school]) || strings.Contains(r.raw, ids[other[school]]) {
+					t.Errorf("calendar feed = %d %q", r.status, r.raw)
+				}
+			})
+		}
+	}
+}
+
+// An event update keeps a description or location it leaves out, and clears one sent as an empty
+// string, so older clients that send only what changed keep working.
+func TestCommunicationHTTPHandler_EventUpdateClearsOnlyWhatItSendsEmpty(t *testing.T) {
+	t.Parallel()
+	text := func(r apiResult, key string) string {
+		v, _ := r.dataField(t, key).(string)
+		return v
+	}
+	tests := []struct {
+		name, body, wantDescription, wantLocation string
+	}{
+		{"fields left out are kept", `{"title":"Moved"}`, "Bring water", "Hall"},
+		{"empty description clears it", `{"description":""}`, "", "Hall"},
+		{"empty location clears it", `{"location":""}`, "Bring water", ""},
+		{"both cleared", `{"description":"","location":""}`, "", ""},
+		{"both changed", `{"description":"New","location":"Gym"}`, "New", "Gym"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app := newGuardedApp(newMockCommunicationRepository())
+			r := call(t, app, schoolAdmin, "POST", "/api/v1/events", `{"title":"Sports day","description":"Bring water","location":"Hall","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z"}`)
+			if r.status != 201 {
+				t.Fatalf("seed: %d %s", r.status, r.raw)
+			}
+			id := r.dataField(t, "id").(string)
+			if r := call(t, app, schoolAdmin, "PUT", "/api/v1/events/"+id, tt.body); r.status != 200 {
+				t.Fatalf("update: %d %s", r.status, r.raw)
+			}
+			r = call(t, app, schoolAdmin, "GET", "/api/v1/events/"+id, "")
+			if got := text(r, "description"); got != tt.wantDescription {
+				t.Errorf("description = %q, want %q", got, tt.wantDescription)
+			}
+			if got := text(r, "location"); got != tt.wantLocation {
+				t.Errorf("location = %q, want %q", got, tt.wantLocation)
+			}
+		})
+	}
+}
+
 func TestCommunicationHTTPHandler_EachRoleWritesOnlyWhatItOwns(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

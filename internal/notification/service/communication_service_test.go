@@ -1160,7 +1160,7 @@ func TestCommunicationService_Updates(t *testing.T) {
 		f.repo.events[f.eventID].Location = "Hall"
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
 		got, err := svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{
-			Title: "Moved", Description: "d", EventType: domain.EventTypeSports,
+			Title: "Moved", Description: ptr("d"), EventType: domain.EventTypeSports,
 			StartDateTime: start, EndDateTime: start.Add(time.Hour), IsAllDay: ptr(true), TargetAudience: domain.AudienceParents,
 		})
 		if err != nil {
@@ -1171,9 +1171,39 @@ func TestCommunicationService_Updates(t *testing.T) {
 			got.Location != "Hall" || !got.IsAllDay || got.TargetAudience != domain.AudienceParents {
 			t.Errorf("after update: %+v", got)
 		}
-		got, err = svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Location: "Field", IsAllDay: ptr(true)})
+		got, err = svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Location: ptr("Field"), IsAllDay: ptr(true)})
 		if err != nil || got.Location != "Field" || got.Title != "Moved" {
 			t.Errorf("second update: %+v, %v", got, err)
+		}
+	})
+
+	t.Run("an event update clears a description or location sent empty and keeps one left out", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name                     string
+			dto                      service.UpdateCalendarEventDTO
+			wantDescription, wantLoc string
+		}{
+			{"both left out", service.UpdateCalendarEventDTO{Title: "t"}, "Bring water", "Hall"},
+			{"description cleared", service.UpdateCalendarEventDTO{Description: ptr("")}, "", "Hall"},
+			{"location cleared", service.UpdateCalendarEventDTO{Location: ptr("")}, "Bring water", ""},
+			{"both cleared", service.UpdateCalendarEventDTO{Description: ptr(""), Location: ptr("")}, "", ""},
+			{"both changed", service.UpdateCalendarEventDTO{Description: ptr("New"), Location: ptr("Gym")}, "New", "Gym"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newFailureFixture(t)
+				f.repo.events[f.eventID].Description, f.repo.events[f.eventID].Location = "Bring water", "Hall"
+				svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+				got, err := svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, tt.dto)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Description != tt.wantDescription || got.Location != tt.wantLoc {
+					t.Errorf("description %q, location %q; want %q, %q", got.Description, got.Location, tt.wantDescription, tt.wantLoc)
+				}
+			})
 		}
 	})
 

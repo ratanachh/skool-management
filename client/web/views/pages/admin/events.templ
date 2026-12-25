@@ -1,0 +1,233 @@
+package admin
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+	"github.com/ratanachh/skool-management/client/web/views/pages/events"
+)
+
+// The admin events page (INC5-07): create, edit and delete school events, a month at a time. The
+// new-event modal reuses the Alpine component "noticeBoard" (open/close only) from /static/js/app.js.
+
+// EventsData is GET /admin/events.
+type EventsData struct {
+	Month        time.Time
+	Events       []domain.CalendarEvent
+	LoadError    bool
+	Toast        string
+	Failure      string
+	NewToken     string
+	DeleteTokens map[string]string
+	Location     *time.Location
+}
+
+// EventFormValues is what an event form shows (kept on a failed submit).
+type EventFormValues struct {
+	Title       string
+	Description string
+	EventType   string
+	StartDate   string
+	StartTime   string
+	EndDate     string
+	EndTime     string
+	AllDay      bool
+	Location    string
+	Audience    string
+}
+
+// EventValuesOf fills the edit form from an event: an all-day event's own dates, a timed event's
+// dates and times in loc.
+func EventValuesOf(ev domain.CalendarEvent, loc *time.Location) EventFormValues {
+	values := EventFormValues{
+		Title: ev.Title, Description: ev.Description, EventType: ev.EventType, AllDay: ev.IsAllDay,
+		Location: ev.Location, Audience: ev.TargetAudience,
+	}
+	if ev.IsAllDay {
+		values.StartDate = ev.StartDateTime.UTC().Format(time.DateOnly)
+		values.EndDate = ev.EndDateTime.UTC().Format(time.DateOnly)
+		return values
+	}
+	start, end := ev.StartDateTime.In(loc), ev.EndDateTime.In(loc)
+	values.StartDate, values.StartTime = start.Format(time.DateOnly), start.Format("15:04")
+	values.EndDate, values.EndTime = end.Format(time.DateOnly), end.Format("15:04")
+	return values
+}
+
+// newEventValues is the new-event form's starting values.
+func newEventValues() EventFormValues {
+	return EventFormValues{EventType: "ACADEMIC", Audience: domain.EventAudienceAll}
+}
+
+// EventEditData is GET /admin/events/{id}.
+type EventEditData struct {
+	Event  domain.CalendarEvent
+	Values EventFormValues
+	Token  string
+}
+
+// AdminEvents is the admin's events page.
+templ AdminEvents(page layouts.AdminContext, data EventsData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.events"), "events", page) {
+		<div x-data="noticeBoard" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.events"), i18n.T(page.Lang, "events.subtitle")) {
+				<div class="flex flex-wrap gap-2">
+					@events.DownloadLink(page.Lang, events.CalendarFeedPath)
+					if !data.LoadError {
+						@newEventButton(page.Lang)
+					}
+				</div>
+			}
+			if data.Toast != "" {
+				<p role="status" data-testid="event-toast" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.Failure != "" {
+				@FormError(data.Failure)
+			}
+			@events.MonthNav(page.Lang, "/admin/events", data.Month)
+			<section aria-label={ i18n.T(page.Lang, "events.listLabel") } data-testid="events">
+				if data.LoadError {
+					@ui.ListError(page.Lang, events.MonthLink("/admin/events", data.Month, 0))
+				} else if len(data.Events) == 0 {
+					@ui.ListEmpty(page.Lang, "events.empty", newEventButton(page.Lang))
+				} else {
+					<ul class="space-y-3 sm:space-y-4">
+						for _, ev := range data.Events {
+							<li>
+								@events.Card(page.Lang, ev, data.Location) {
+									@eventAdminActions(page.Lang, ev, data.DeleteTokens[ev.ID])
+								}
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			if !data.LoadError {
+				<div
+					x-show="newOpen"
+					style="display: none;"
+					class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="event-new-title"
+					@keydown.escape.window="closeModals"
+				>
+					<div class="bg-[#1c1c1e] text-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-8 border border-white/5" @click.outside="closeModals">
+						<h3 id="event-new-title" class="text-xl font-bold tracking-tight text-white mb-5">{ i18n.T(page.Lang, "events.new") }</h3>
+						@eventForm(page.Lang, "new", "/admin/events", newEventValues(), data.NewToken, i18n.T(page.Lang, "events.post"))
+					</div>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ newEventButton(lang string) {
+	<button type="button" @click="openNew" data-testid="new-event" class={ primaryButtonClass + " min-h-[44px] inline-flex items-center justify-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "events.new") }
+	</button>
+}
+
+// eventAdminActions are a card's edit link and delete form.
+templ eventAdminActions(lang string, ev domain.CalendarEvent, deleteToken string) {
+	<div class="flex flex-wrap justify-end gap-2 pt-1">
+		<a href={ templ.SafeURL("/admin/events/" + ev.ID) } data-testid="event-edit" class="min-h-[44px] px-4 py-2 inline-flex items-center rounded-xl text-sm font-medium text-zinc-300 hover:bg-zinc-800">{ i18n.T(lang, "events.edit") }</a>
+		<form action={ templ.SafeURL("/admin/events/" + ev.ID + "/delete") } method="POST" hx-post={ "/admin/events/" + ev.ID + "/delete" } hx-confirm={ i18n.T(lang, "events.deleteConfirm") } hx-disabled-elt="find button" class="inline-flex">
+			<input type="hidden" name="form_token" value={ deleteToken }/>
+			<button type="submit" data-testid="event-delete" class={ noticeDangerButton }>{ i18n.T(lang, "events.delete") }</button>
+		</form>
+	</div>
+}
+
+// eventForm is the new and edit form.
+templ eventForm(lang string, prefix string, action string, values EventFormValues, token string, submitLabel string) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target={ "#event-" + prefix + "-error" } hx-disabled-elt="find button[type=submit]" class="space-y-4" data-testid={ "event-" + prefix + "-form" }>
+		<input id={ "event-" + prefix + "-token" } type="hidden" name="form_token" value={ token }/>
+		<div id={ "event-" + prefix + "-error" } aria-live="polite"></div>
+		<div>
+			<label for={ "event-" + prefix + "-title" } class={ labelClass }>{ i18n.T(lang, "events.title") }</label>
+			<input id={ "event-" + prefix + "-title" } type="text" name="title" value={ values.Title } required maxlength={ strconv.Itoa(domain.EventTitleMaxLength) } class={ inputClass + " min-h-[44px]" }/>
+		</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+			<div>
+				<label for={ "event-" + prefix + "-type" } class={ labelClass }>{ i18n.T(lang, "events.type") }</label>
+				<select id={ "event-" + prefix + "-type" } name="event_type" required class={ inputClass + " min-h-[44px]" }>
+					for _, t := range domain.EventTypes {
+						<option value={ t } selected?={ values.EventType == t }>{ i18n.T(lang, events.TypeKey(t)) }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for={ "event-" + prefix + "-audience" } class={ labelClass }>{ i18n.T(lang, "events.audience") }</label>
+				<select id={ "event-" + prefix + "-audience" } name="audience" required class={ inputClass + " min-h-[44px]" }>
+					for _, a := range domain.EventAudiences {
+						<option value={ a } selected?={ values.Audience == a }>{ i18n.T(lang, events.AudienceKey(a)) }</option>
+					}
+				</select>
+			</div>
+		</div>
+		<label class="inline-flex items-center gap-2 min-h-[44px] text-sm text-zinc-200 cursor-pointer">
+			<input type="checkbox" name="all_day" value="on" checked?={ values.AllDay } class="h-5 w-5 rounded border-white/20 bg-zinc-900 text-blue-600 focus:ring-blue-500"/>
+			{ i18n.T(lang, "events.allDay") }
+		</label>
+		<div class="grid grid-cols-2 gap-4">
+			<div>
+				<label for={ "event-" + prefix + "-start-date" } class={ labelClass }>{ i18n.T(lang, "events.startDate") }</label>
+				<input id={ "event-" + prefix + "-start-date" } type="date" name="start_date" value={ values.StartDate } required class={ inputClass + " min-h-[44px]" }/>
+			</div>
+			<div>
+				<label for={ "event-" + prefix + "-start-time" } class={ labelClass }>{ i18n.T(lang, "events.startTime") }</label>
+				<input id={ "event-" + prefix + "-start-time" } type="time" name="start_time" value={ values.StartTime } class={ inputClass + " min-h-[44px]" }/>
+			</div>
+			<div>
+				<label for={ "event-" + prefix + "-end-date" } class={ labelClass }>{ i18n.T(lang, "events.endDate") }</label>
+				<input id={ "event-" + prefix + "-end-date" } type="date" name="end_date" value={ values.EndDate } class={ inputClass + " min-h-[44px]" }/>
+			</div>
+			<div>
+				<label for={ "event-" + prefix + "-end-time" } class={ labelClass }>{ i18n.T(lang, "events.endTime") }</label>
+				<input id={ "event-" + prefix + "-end-time" } type="time" name="end_time" value={ values.EndTime } class={ inputClass + " min-h-[44px]" }/>
+			</div>
+		</div>
+		<p class="text-xs text-zinc-400">{ i18n.T(lang, "events.time.help") }</p>
+		<div>
+			<label for={ "event-" + prefix + "-location" } class={ labelClass }>{ i18n.T(lang, "events.location") }</label>
+			<input id={ "event-" + prefix + "-location" } type="text" name="location" value={ values.Location } maxlength={ strconv.Itoa(domain.EventLocationMaxLength) } class={ inputClass + " min-h-[44px]" }/>
+		</div>
+		<div>
+			<label for={ "event-" + prefix + "-description" } class={ labelClass }>{ i18n.T(lang, "events.description") }</label>
+			<textarea id={ "event-" + prefix + "-description" } name="description" rows="4" maxlength={ strconv.Itoa(domain.EventDescriptionMaxLength) } class={ inputClass }>{ values.Description }</textarea>
+		</div>
+		<div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+			if prefix == "new" {
+				<button type="button" @click="closeModals" class="min-h-[44px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</button>
+			} else {
+				<a href="/admin/events" class="min-h-[44px] px-4 py-2 inline-flex items-center justify-center bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</a>
+			}
+			<button type="submit" class={ primaryButtonClass + " min-h-[44px] inline-flex items-center justify-center" }>{ submitLabel }</button>
+		</div>
+	</form>
+}
+
+// EventFormError fills an event form's error slot (values kept) and replaces its spent token.
+templ EventFormError(prefix string, message string, freshToken string) {
+	@FormError(message)
+	<input id={ "event-" + prefix + "-token" } type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+}
+
+// AdminEventEdit is the edit page of one event.
+templ AdminEventEdit(page layouts.AdminContext, data EventEditData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "events.editTitle"), "events", page) {
+		<div class="space-y-6 max-w-2xl">
+			<a href="/admin/events" class="inline-flex items-center min-h-[44px] text-sm text-zinc-400 hover:text-white">← { i18n.T(page.Lang, "events.back") }</a>
+			@ui.PageHeader(i18n.T(page.Lang, "events.editTitle"), "")
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 sm:p-6">
+				@eventForm(page.Lang, "edit", "/admin/events/"+data.Event.ID, data.Values, data.Token, i18n.T(page.Lang, "events.save"))
+			</div>
+		</div>
+	}
+}

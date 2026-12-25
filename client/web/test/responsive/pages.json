@@ -175,6 +175,21 @@
       "path": "/teacher/notices"
     },
     {
+      "name": "parent events",
+      "role": "parent",
+      "path": "/parent/events"
+    },
+    {
+      "name": "student events",
+      "role": "student",
+      "path": "/student/events"
+    },
+    {
+      "name": "teacher events",
+      "role": "teacher",
+      "path": "/teacher/events"
+    },
+    {
       "name": "admin attendance",
       "role": "school_admin",
       "path": "/admin/attendance"
