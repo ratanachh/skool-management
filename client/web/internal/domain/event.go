@@ -54,14 +54,15 @@ func (e CalendarEvent) Days(loc *time.Location) (time.Time, time.Time) {
 }
 
 // SaveEventRequest is POST /api/v1/events and PUT /api/v1/events/{id}. The author and the school
-// come from the token.
+// come from the token. Description and location are always sent, so an edit that empties them
+// clears them.
 type SaveEventRequest struct {
 	Title          string    `json:"title"`
-	Description    string    `json:"description,omitempty"`
+	Description    string    `json:"description"`
 	EventType      string    `json:"event_type"`
 	StartDateTime  time.Time `json:"start_datetime"`
 	EndDateTime    time.Time `json:"end_datetime"`
-	Location       string    `json:"location,omitempty"`
+	Location       string    `json:"location"`
 	IsAllDay       bool      `json:"is_all_day"`
 	TargetAudience string    `json:"target_audience"`
 }

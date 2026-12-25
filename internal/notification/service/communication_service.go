@@ -75,12 +75,14 @@ type CreateCalendarEventDTO struct {
 }
 
 type UpdateCalendarEventDTO struct {
-	Title         string           `json:"title,omitempty"`
-	Description   string           `json:"description,omitempty"`
+	Title string `json:"title,omitempty"`
+	// Description and Location are pointers so an update that leaves them out keeps the current
+	// value, while an empty string sent on purpose clears it.
+	Description   *string          `json:"description,omitempty"`
 	EventType     domain.EventType `json:"event_type,omitempty"`
 	StartDateTime time.Time        `json:"start_datetime"`
 	EndDateTime   time.Time        `json:"end_datetime"`
-	Location      string           `json:"location,omitempty"`
+	Location      *string          `json:"location,omitempty"`
 	// IsAllDay is a pointer so an update that leaves it out keeps the current value.
 	IsAllDay       *bool                 `json:"is_all_day,omitempty"`
 	TargetAudience domain.TargetAudience `json:"target_audience,omitempty"`
@@ -326,8 +328,8 @@ func (s *CommunicationService) UpdateCalendarEvent(ctx context.Context, schoolID
 	if dto.Title != "" {
 		existing.Title = dto.Title
 	}
-	if dto.Description != "" {
-		existing.Description = dto.Description
+	if dto.Description != nil {
+		existing.Description = *dto.Description
 	}
 	if dto.EventType != "" {
 		existing.EventType = dto.EventType
@@ -338,8 +340,8 @@ func (s *CommunicationService) UpdateCalendarEvent(ctx context.Context, schoolID
 	if !dto.EndDateTime.IsZero() {
 		existing.EndDateTime = dto.EndDateTime
 	}
-	if dto.Location != "" {
-		existing.Location = dto.Location
+	if dto.Location != nil {
+		existing.Location = *dto.Location
 	}
 	if dto.IsAllDay != nil {
 		existing.IsAllDay = *dto.IsAllDay

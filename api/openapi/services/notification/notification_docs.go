@@ -1961,6 +1961,7 @@ const docTemplatenotification = `{
             "type": "object",
             "properties": {
                 "description": {
+                    "description": "Description and Location are pointers so an update that leaves them out keeps the current\nvalue, while an empty string sent on purpose clears it.",
                     "type": "string"
                 },
                 "end_datetime": {

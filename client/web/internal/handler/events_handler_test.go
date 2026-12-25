@@ -135,7 +135,7 @@ func TestEventReader_ShowsAMonthNewestFirstAsEscapedText(t *testing.T) {
 			}
 			assertContains(t, body, "December 2026", "Parent meeting", "Winter break", "&lt;script&gt;alert(1)&lt;/script&gt;",
 				"3 Dec 2026, 08:00 – 09:30", "24 Dec 2026 – 31 Dec 2026 · All day", "Hall",
-				`href="/events/calendar.ics"`, `href="/`+role+`/events?month=2026-11"`, `href="/`+role+`/events?month=2027-01"`,
+				`href="/events/calendar.ics"`, "Download calendar", `href="/`+role+`/events?month=2026-11"`, `href="/`+role+`/events?month=2027-01"`,
 				`href="/`+role+`/events"`)
 			assertNotContains(t, body, "<script>alert(1)</script>", "November fair", "event-delete", "event-edit", "new-event")
 			if strings.Index(body, "Winter break") > strings.Index(body, "Parent meeting") {
@@ -179,7 +179,7 @@ func TestEventReader_EmptyErrorBadMonthAndKhmer(t *testing.T) {
 	assertContains(t, body, time.Now().In(time.FixedZone("ICT", 7*3600)).Format("January 2006"), "No events this month")
 
 	_, body = getAs(t, app, "student", "/student/events?month=2026-12", "km")
-	assertContains(t, body, "ព្រឹត្តិការណ៍", "ធ្នូ 2026", "បន្ថែមទៅប្រតិទិនរបស់ខ្ញុំ")
+	assertContains(t, body, "ព្រឹត្តិការណ៍", "ធ្នូ 2026", "ទាញយកប្រតិទិន")
 
 	gw.fail["GET /api/v1/events"] = http.StatusInternalServerError
 	status, body := getAs(t, app, "student", "/student/events?month=2026-12")
@@ -386,6 +386,13 @@ func TestAdminEvents_EditAndDelete(t *testing.T) {
 	sent, _, _ := gw.sent("PUT /api/v1/events/e-1")
 	if sent["target_audience"] != "TEACHERS" || sent["start_datetime"] != "2026-12-03T02:00:00Z" || sent["is_all_day"] != false {
 		t.Errorf("update sent %v", sent)
+	}
+	// The admin emptied the description and location: both are sent empty, so the service clears them.
+	if description, ok := sent["description"]; !ok || description != "" {
+		t.Errorf("update sent description %v (present %v), want it sent empty", description, ok)
+	}
+	if location, ok := sent["location"]; !ok || location != "" {
+		t.Errorf("update sent location %v (present %v), want it sent empty", location, ok)
 	}
 
 	deleteForm := url.Values{"form_token": {noticeFormToken(t, app, "/admin/events?month=2026-12", "/admin/events/e-1/delete")}}

@@ -1416,6 +1416,46 @@ func TestCommunicationHTTPHandler_EventsAndCalendarStayInTheirSchool(t *testing.
 	}
 }
 
+// An event update keeps a description or location it leaves out, and clears one sent as an empty
+// string, so older clients that send only what changed keep working.
+func TestCommunicationHTTPHandler_EventUpdateClearsOnlyWhatItSendsEmpty(t *testing.T) {
+	t.Parallel()
+	text := func(r apiResult, key string) string {
+		v, _ := r.dataField(t, key).(string)
+		return v
+	}
+	tests := []struct {
+		name, body, wantDescription, wantLocation string
+	}{
+		{"fields left out are kept", `{"title":"Moved"}`, "Bring water", "Hall"},
+		{"empty description clears it", `{"description":""}`, "", "Hall"},
+		{"empty location clears it", `{"location":""}`, "Bring water", ""},
+		{"both cleared", `{"description":"","location":""}`, "", ""},
+		{"both changed", `{"description":"New","location":"Gym"}`, "New", "Gym"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app := newGuardedApp(newMockCommunicationRepository())
+			r := call(t, app, schoolAdmin, "POST", "/api/v1/events", `{"title":"Sports day","description":"Bring water","location":"Hall","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z"}`)
+			if r.status != 201 {
+				t.Fatalf("seed: %d %s", r.status, r.raw)
+			}
+			id := r.dataField(t, "id").(string)
+			if r := call(t, app, schoolAdmin, "PUT", "/api/v1/events/"+id, tt.body); r.status != 200 {
+				t.Fatalf("update: %d %s", r.status, r.raw)
+			}
+			r = call(t, app, schoolAdmin, "GET", "/api/v1/events/"+id, "")
+			if got := text(r, "description"); got != tt.wantDescription {
+				t.Errorf("description = %q, want %q", got, tt.wantDescription)
+			}
+			if got := text(r, "location"); got != tt.wantLocation {
+				t.Errorf("location = %q, want %q", got, tt.wantLocation)
+			}
+		})
+	}
+}
+
 func TestCommunicationHTTPHandler_EachRoleWritesOnlyWhatItOwns(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

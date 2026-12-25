@@ -22,7 +22,7 @@ func TestEventCallsSendTheirMethodPathAndBody(t *testing.T) {
 		Title: "Sports day", EventType: "SPORTS", StartDateTime: start, EndDateTime: start.Add(time.Hour),
 		IsAllDay: false, TargetAudience: "PARENTS",
 	}
-	eventJSON := `{"title":"Sports day","event_type":"SPORTS","start_datetime":"2026-12-18T01:00:00Z","end_datetime":"2026-12-18T02:00:00Z","is_all_day":false,"target_audience":"PARENTS"}`
+	eventJSON := `{"title":"Sports day","description":"","event_type":"SPORTS","start_datetime":"2026-12-18T01:00:00Z","end_datetime":"2026-12-18T02:00:00Z","location":"","is_all_day":false,"target_audience":"PARENTS"}`
 	tests := []struct {
 		name, method, path, query, body string
 		call                            func(ctx context.Context, gc *client.GatewayClient) error
