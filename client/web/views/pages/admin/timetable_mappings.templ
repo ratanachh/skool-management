@@ -1,0 +1,177 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Teacher mapping page of the school admin (INC5-14): which teacher teaches each subject of a class
+// (or of one section), with a class filter, Map a teacher and Remove. CSP-safe: no inline script; the
+// dialogs run on the academic setup page's Alpine component "academicSetup" (/static/js/app.js). Every
+// rule (a section of another class, an archived subject, an unknown teacher) is the backend's; a
+// refusal shows at the top of the dialog with the chosen values kept.
+
+// TimetableMappings is GET /admin/timetable/mappings.
+templ TimetableMappings(page layouts.AdminContext, data TimetableMappingsData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.timetableMappings"), "timetable-mappings", page) {
+		<div x-data="academicSetup" @keydown.escape.window="close" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.timetableMappings"), i18n.T(page.Lang, "admin.timetable.mappings.subtitle")) {
+				if !data.LoadError {
+					@mappingNewButton(page.Lang)
+				}
+			}
+			<p class="text-sm text-zinc-400" data-testid="mappings-year">{ mappingYearNote(page.Lang, data.YearName) }</p>
+			if data.Toast != "" {
+				<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.LoadError {
+				@ui.ListError(page.Lang, "/admin/timetable/mappings")
+			} else {
+				@mappingFilter(page.Lang, data)
+				if len(data.Rows) == 0 {
+					@ui.ListEmpty(page.Lang, mappingsEmptyKey(data.Filter), mappingNewButton(page.Lang))
+				} else {
+					@mappingTable(page.Lang, data.Rows)
+				}
+				@academicModal("new", i18n.T(page.Lang, "admin.timetable.mappings.new")) {
+					@mappingForm(page.Lang, data)
+				}
+				for i, row := range data.Rows {
+					@academicModal(mappingModalID(i), i18n.T(page.Lang, "admin.timetable.mappings.removeTitle")) {
+						@mappingRemoveConfirm(page.Lang, row)
+					}
+				}
+			}
+		</div>
+	}
+}
+
+templ mappingNewButton(lang string) {
+	<button type="button" @click="open" data-modal="new" aria-haspopup="dialog" class={ primaryButtonClass + " " + examTouchButton }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "admin.timetable.mappings.new") }
+	</button>
+}
+
+// mappingFilter narrows the list to a class and, once a class is shown, one of its sections. It is a
+// plain GET form, so the filtered list has its own URL.
+templ mappingFilter(lang string, data TimetableMappingsData) {
+	<form method="GET" action="/admin/timetable/mappings" aria-label={ i18n.T(lang, "admin.timetable.mappings.filter.label") } class="flex flex-col sm:flex-row sm:items-end gap-3">
+		<div class="sm:w-56">
+			<label for="mapping-filter-class" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.class") }</label>
+			<select id="mapping-filter-class" name="class_id" class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.mappings.filter.allClasses") }</option>
+				for _, class := range data.Classes {
+					<option value={ class.ID } selected?={ class.ID == data.Filter.ClassID }>{ class.Name }</option>
+				}
+			</select>
+		</div>
+		if data.Filter.ClassID != "" {
+			<div class="sm:w-56">
+				<label for="mapping-filter-section" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.section") }</label>
+				<select id="mapping-filter-section" name="section_id" class={ academicInputClass }>
+					<option value="">{ i18n.T(lang, "admin.timetable.mappings.filter.allSections") }</option>
+					for _, section := range mappingClassSections(data.Filter.ClassID, data.Sections) {
+						<option value={ section.ID } selected?={ section.ID == data.Filter.SectionID }>{ section.Name }</option>
+					}
+				</select>
+			</div>
+		}
+		<button type="submit" class={ examSecondaryButton + " shrink-0" }>{ i18n.T(lang, "admin.timetable.mappings.filter.apply") }</button>
+	</form>
+}
+
+// mappingTable lists the mappings with Remove. At 390 px the table scrolls in its own box, so the
+// page never scrolls sideways and no button is cut off.
+templ mappingTable(lang string, rows []TimetableMappingRow) {
+	<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden">
+		<div class="relative overflow-x-auto overscroll-x-contain" data-testid="mappings-table">
+			<table class="w-full text-sm">
+				<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+					<tr>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.mappings.col.class") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.mappings.col.section") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.mappings.col.subject") }</th>
+						<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.timetable.mappings.col.teacher") }</th>
+						<th scope="col" class="px-4 py-3"><span class="sr-only">{ i18n.T(lang, "admin.timetable.mappings.actions") }</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for i, row := range rows {
+						<tr class="border-b border-white/5 last:border-0">
+							<td class="px-4 py-3 text-white whitespace-nowrap">{ row.Mapping.ClassName }</td>
+							<td class="px-4 py-3 text-zinc-300 whitespace-nowrap">{ mappingSectionName(lang, row.Mapping) }</td>
+							<td class="px-4 py-3 text-zinc-300 min-w-[10rem] break-words">{ mappingSubjectName(lang, row.Mapping) }</td>
+							<td class="px-4 py-3 text-zinc-300 min-w-[8rem] break-words">{ row.TeacherName }</td>
+							<td class="pl-2 pr-4 py-2 text-right whitespace-nowrap">
+								<button type="button" @click="open" data-modal={ mappingModalID(i) } aria-haspopup="dialog" aria-label={ i18n.T(lang, "admin.timetable.mappings.remove") + " – " + mappingLabel(lang, row) } class={ examSecondaryButton + " shrink-0" }>{ i18n.T(lang, "admin.timetable.mappings.remove") }</button>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+// mappingForm maps a teacher to a class's subject, or to one section's. It starts on the filtered
+// class and section, so "map a teacher first" links from the timetable land ready to fill.
+templ mappingForm(lang string, data TimetableMappingsData) {
+	<form action="/admin/timetable/mappings" method="POST" hx-post="/admin/timetable/mappings" hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(data.NewToken)
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			<div>
+				<label for="mapping-new-class" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.class") }</label>
+				<select id="mapping-new-class" name="class_id" required class={ academicInputClass }>
+					<option value="">{ i18n.T(lang, "admin.timetable.mappings.choose") }</option>
+					for _, class := range data.Classes {
+						<option value={ class.ID } selected?={ class.ID == data.Filter.ClassID }>{ class.Name }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for="mapping-new-section" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.section") }</label>
+				<select id="mapping-new-section" name="section_id" class={ academicInputClass }>
+					<option value="">{ i18n.T(lang, "admin.timetable.mappings.wholeClass") }</option>
+					for _, group := range mappingSectionGroups(data.Classes, data.Sections) {
+						<optgroup label={ group.ClassName }>
+							for _, section := range group.Sections {
+								<option value={ section.ID } selected?={ section.ID == data.Filter.SectionID }>{ section.Name }</option>
+							}
+						</optgroup>
+					}
+				</select>
+			</div>
+		</div>
+		<div>
+			<label for="mapping-new-subject" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.subject") }</label>
+			<select id="mapping-new-subject" name="subject_id" required class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.mappings.choose") }</option>
+				for _, subject := range data.Subjects {
+					<option value={ subject.ID }>{ ui.SubjectNameIn(lang, subject.Name, subject.NameKm) }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="mapping-new-teacher" class={ labelClass }>{ i18n.T(lang, "admin.timetable.mappings.field.teacher") }</label>
+			<select id="mapping-new-teacher" name="teacher_id" required class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.mappings.choose") }</option>
+				for _, teacher := range data.Teachers {
+					<option value={ teacher.ID }>{ teacher.FullName() }</option>
+				}
+			</select>
+		</div>
+		@academicFormActions(lang, i18n.T(lang, "admin.timetable.mappings.new"))
+	</form>
+}
+
+// mappingRemoveConfirm asks before a mapping is removed. It has no field, so focus starts on Cancel.
+templ mappingRemoveConfirm(lang string, row TimetableMappingRow) {
+	{{ action := "/admin/timetable/mappings/" + row.Mapping.ID + "/delete" }}
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(row.DeleteToken)
+		<p class="text-sm text-zinc-300 break-words">{ mappingText(lang, "admin.timetable.mappings.removeConfirm", mappingLabel(lang, row)) }</p>
+		@academicFormActions(lang, i18n.T(lang, "admin.timetable.mappings.remove"))
+	</form>
+}

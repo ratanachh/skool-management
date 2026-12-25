@@ -2,7 +2,8 @@ package navigation
 
 import "github.com/ratanachh/skool-management/client/web/internal/i18n"
 
-// getAdminTimetableNav returns the school admin's timetable items: the bell schedule (periods).
+// getAdminTimetableNav returns the school admin's timetable items: the bell schedule (periods) and
+// the teacher mapping (class-subject mappings).
 func getAdminTimetableNav(activeID string, lang string) []NavItem {
 	return []NavItem{
 		{
@@ -11,6 +12,13 @@ func getAdminTimetableNav(activeID string, lang string) []NavItem {
 			Href:     "/admin/timetable/periods",
 			Icon:     "calendar",
 			IsActive: activeID == "timetable-periods",
+		},
+		{
+			ID:       "timetable-mappings",
+			Label:    i18n.T(lang, "nav.timetableMappings"),
+			Href:     "/admin/timetable/mappings",
+			Icon:     "users",
+			IsActive: activeID == "timetable-mappings",
 		},
 	}
 }
