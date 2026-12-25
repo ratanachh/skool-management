@@ -224,6 +224,8 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // AssignSlot godoc
 // @Summary      Assign timetable slot
 // @Description  Schedule a class period slot with automatic teacher and room conflict detection
+// @Description  With replaces_slot_id the named slot is removed and this one booked in one transaction: on any
+// @Description  refusal (a conflict, a missing slot) nothing changes and the old slot stays.
 // @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         timetable
 // @Accept       json
@@ -292,6 +294,8 @@ func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
 // @Produce      json
 // @Param        class_id query string true "Class ID"
 // @Param        section_id query string false "Section ID"
+// @Param        academic_year_id query string false "Only this academic year's slots"
+// @Param        academic_term_id query string false "Only this term's slots and the year's whole-year slots"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetableGrid}
 // @Failure      400 {object} response.APIResponse
@@ -311,7 +315,7 @@ func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	grid, err := h.svc.GetClassTimetableGrid(ctx, schoolID, classID, sectionID)
+	grid, err := h.svc.GetClassTimetableGrid(ctx, schoolID, classID, sectionID, c.Query("academic_year_id"), c.Query("academic_term_id"))
 	if err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}

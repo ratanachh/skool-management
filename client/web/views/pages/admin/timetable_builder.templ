@@ -1,0 +1,268 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Timetable builder of the school admin: pick a year, term, class and section, then fill the week grid
+// (periods by days). A cell opens one dialog whose form htmx loads from the cell's URL; choosing a
+// subject reloads the teacher picker, which offers only teachers mapped to that class and subject.
+// CSP-safe: no inline script; the dialog runs on the Alpine component "academicSetup"
+// (/static/js/app.js). Every booking rule is the backend's; a refusal shows in the cell's dialog.
+
+// TimetableBuilder is GET /admin/timetable/builder.
+templ TimetableBuilder(page layouts.AdminContext, data TimetableBuilderData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.timetableBuilder"), "timetable-builder", page) {
+		<div x-data="academicSetup" @keydown.escape.window="close" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.timetableBuilder"), i18n.T(page.Lang, "admin.timetable.builder.subtitle"))
+			if data.Toast != "" {
+				<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.LoadError {
+				@ui.ListError(page.Lang, TimetableBuilderPath)
+			} else {
+				@timetableFilter(page.Lang, data)
+				if data.Filter.ClassID == "" {
+					<p class="text-sm text-zinc-400" data-testid="timetable-pick-class">{ i18n.T(page.Lang, "admin.timetable.builder.pickClass") }</p>
+				} else if len(data.Rows) == 0 {
+					<p class="text-sm text-zinc-400" data-testid="timetable-no-periods">
+						{ i18n.T(page.Lang, "admin.timetable.builder.noPeriods") }
+						<a href="/admin/timetable/periods" class="text-[#E6BE8A] underline">{ i18n.T(page.Lang, "nav.timetablePeriods") }</a>
+					</p>
+				} else {
+					@timetableDayPicker(page.Lang, data)
+					@timetableGrid(page.Lang, data)
+					@academicModal("cell", i18n.T(page.Lang, "admin.timetable.builder.cell.title")) {
+						<div id="timetable-cell-body" aria-live="polite">
+							<p class="text-sm text-zinc-400">{ i18n.T(page.Lang, "admin.timetable.builder.cell.loading") }</p>
+						</div>
+					}
+				}
+			}
+		</div>
+	}
+}
+
+// timetableFilter picks the year, term, class and section. It is a plain GET form, so each grid has
+// its own URL.
+templ timetableFilter(lang string, data TimetableBuilderData) {
+	<form method="GET" action={ templ.SafeURL(TimetableBuilderPath) } aria-label={ i18n.T(lang, "admin.timetable.builder.filter.label") } class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+		<div>
+			<label for="timetable-year" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.year") }</label>
+			<select id="timetable-year" name="year_id" class={ academicInputClass }>
+				for _, year := range data.Years {
+					<option value={ year.ID } selected?={ year.ID == data.Filter.YearID }>{ year.Name }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="timetable-term" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.term") }</label>
+			<select id="timetable-term" name="term_id" class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.builder.wholeYear") }</option>
+				for _, term := range data.Terms {
+					<option value={ term.ID } selected?={ term.ID == data.Filter.TermID }>{ term.Name }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="timetable-class" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.class") }</label>
+			<select id="timetable-class" name="class_id" class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.builder.choose") }</option>
+				for _, class := range data.Classes {
+					<option value={ class.ID } selected?={ class.ID == data.Filter.ClassID }>{ class.Name }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="timetable-section" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.section") }</label>
+			<select id="timetable-section" name="section_id" class={ academicInputClass }>
+				<option value="">{ i18n.T(lang, "admin.timetable.builder.wholeClass") }</option>
+				for _, section := range timetableSectionsOf(data.Filter.ClassID, data.Sections) {
+					<option value={ section.ID } selected?={ section.ID == data.Filter.SectionID }>{ section.Name }</option>
+				}
+			</select>
+		</div>
+		<button type="submit" class={ examSecondaryButton }>{ i18n.T(lang, "admin.timetable.builder.filter.apply") }</button>
+	</form>
+}
+
+// timetableDayPicker shows one day at a time on a narrow screen: each day is a link to the same grid.
+templ timetableDayPicker(lang string, data TimetableBuilderData) {
+	<nav aria-label={ i18n.T(lang, "admin.timetable.builder.dayPicker") } class="sm:hidden flex gap-2 overflow-x-auto" data-testid="timetable-day-picker">
+		for _, day := range domain.TimetableGridDays {
+			<a
+				href={ templ.SafeURL(TimetableBuilderURL(data.Filter, day, "")) }
+				if day == data.Day {
+					aria-current="page"
+					class="shrink-0 px-3 py-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-sm bg-[#E6BE8A] text-black font-semibold"
+				} else {
+					class="shrink-0 px-3 py-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-sm bg-white/5 text-zinc-300"
+				}
+			>{ timetableDayName(lang, day) }</a>
+		}
+	</nav>
+}
+
+// timetableGrid is the week: a row per period, a column per day. A lesson cell opens its form; a break
+// or an assembly, or a period held on another day, takes no lesson. Only the chosen day shows below sm.
+templ timetableGrid(lang string, data TimetableBuilderData) {
+	<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden">
+		<div class="relative overflow-x-auto overscroll-x-contain" data-testid="timetable-grid">
+			<table class="w-full text-sm table-fixed">
+				<caption class="sr-only">{ data.ClassName }</caption>
+				<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+					<tr>
+						<th scope="col" class="px-3 py-3 w-28">{ i18n.T(lang, "admin.timetable.builder.col.period") }</th>
+						for _, day := range domain.TimetableGridDays {
+							<th scope="col" class={ "px-3 py-3 " + timetableCellClass(day, data.Day) }>{ timetableDayName(lang, day) }</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range data.Rows {
+						<tr class="border-b border-white/5 last:border-0 align-top">
+							<th scope="row" class="px-3 py-3 text-left font-normal">
+								<span class="block text-white">{ row.Period.Name }</span>
+								<span class="block text-xs text-zinc-400">{ row.Period.StartTime }–{ row.Period.EndTime }</span>
+							</th>
+							for _, cell := range row.Cells {
+								<td class={ "p-1.5 " + timetableCellClass(cell.Day, data.Day) }>
+									@timetableCell(lang, data, row.Period, cell)
+								</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+templ timetableCell(lang string, data TimetableBuilderData, period domain.TimetablePeriod, cell TimetableGridCell) {
+	if !cell.Held {
+		<span class="block px-2 py-3 text-zinc-600" aria-label={ i18n.T(lang, "admin.timetable.builder.cell.notHeld") }>–</span>
+	} else if !cell.Lesson {
+		<span class="block px-2 py-3 text-xs text-zinc-500">{ period.Name }</span>
+	} else {
+		{{ slotID := "" }}
+		if cell.Slot != nil {
+			{{ slotID = cell.Slot.ID }}
+		}
+		<button
+			type="button"
+			@click="open"
+			data-modal="cell"
+			aria-haspopup="dialog"
+			aria-label={ timetableCellLabel(lang, cell.Day, period, cell.Slot) }
+			hx-get={ timetableCellURL(data.Filter, cell.Day, period.ID, slotID) }
+			hx-target="#timetable-cell-body"
+			hx-swap="innerHTML"
+			data-testid="timetable-cell"
+			class="w-full min-h-[64px] text-left rounded-xl px-2.5 py-2 border border-white/5 hover:border-[#E6BE8A]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E6BE8A] bg-white/[0.02]"
+		>
+			if cell.Slot == nil {
+				<span class="text-zinc-500">+ { i18n.T(lang, "admin.timetable.builder.cell.add") }</span>
+			} else {
+				<span class="block text-white font-medium break-words">{ timetableSlotSubject(lang, cell.Slot) }</span>
+				<span class="block text-xs text-zinc-400 break-words">{ timetableTeacherName(lang, cell.Slot.TeacherID, data.TeacherNames) }</span>
+				if cell.Slot.RoomNumber != "" {
+					<span class="block text-xs text-zinc-500 break-words">{ i18n.T(lang, "admin.timetable.builder.room") } { cell.Slot.RoomNumber }</span>
+				}
+			}
+		</button>
+	}
+}
+
+// TimetableCellForm is the dialog body of one cell (GET /admin/timetable/builder/cell): book a lesson,
+// change it (replacing the old one in one step) or remove it. A refusal shows in its error slot.
+templ TimetableCellForm(lang string, data TimetableCellData) {
+	if data.Error != "" {
+		<div class="space-y-4">
+			@FormError(data.Error)
+			<div class="flex justify-end">
+				<button type="button" @click="close" class={ examSecondaryButton }>{ i18n.T(lang, "common.cancel") }</button>
+			</div>
+		</div>
+	} else {
+		{{ action := TimetableBuilderPath + "/slots" }}
+		<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4" data-testid="timetable-cell-form">
+			@academicErrorSlot(data.SaveToken)
+			<p class="text-sm text-zinc-300">{ data.ClassName } · { timetableDayName(lang, data.Day) } · { data.Period.Name } { data.Period.StartTime }–{ data.Period.EndTime }</p>
+			@timetableCellHidden(data)
+			if data.Slot != nil {
+				<input type="hidden" name="replaces_slot_id" value={ data.Slot.ID }/>
+			}
+			<div>
+				<label for="timetable-cell-subject" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.subject") }</label>
+				<select
+					id="timetable-cell-subject"
+					name="subject_id"
+					required
+					class={ academicInputClass }
+					hx-get={ TimetableBuilderPath + "/teachers" }
+					hx-trigger="change"
+					hx-include="closest form"
+					hx-target="#timetable-cell-teacher"
+					hx-swap="innerHTML"
+				>
+					<option value="">{ i18n.T(lang, "admin.timetable.builder.choose") }</option>
+					for _, subject := range data.Subjects {
+						<option value={ subject.ID } selected?={ subject.ID == data.SubjectID }>{ ui.SubjectNameIn(lang, subject.Name, subject.NameKm) }</option>
+					}
+				</select>
+			</div>
+			<div id="timetable-cell-teacher">
+				@TimetableTeacherField(lang, data)
+			</div>
+			<div>
+				<label for="timetable-cell-room" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.room") }</label>
+				<input id="timetable-cell-room" type="text" name="room_number" value={ data.Room } maxlength="50" autocomplete="off" class={ academicInputClass }/>
+			</div>
+			<p class="text-sm text-amber-200/90 break-words" data-testid="timetable-access-note">{ timetableAccessNote(lang, data.ClassName) }</p>
+			@academicFormActions(lang, i18n.T(lang, "common.save"))
+		</form>
+		if data.Slot != nil {
+			{{ remove := TimetableBuilderPath + "/slots/" + data.Slot.ID + "/delete" }}
+			<form action={ templ.SafeURL(remove) } method="POST" hx-post={ remove } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="mt-4 pt-4 border-t border-white/5 space-y-3">
+				@academicErrorSlot(data.DeleteToken)
+				@timetableCellHidden(data)
+				<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.timetable.builder.removeNote") }</p>
+				<button type="submit" class={ examSecondaryButton }>{ i18n.T(lang, "admin.timetable.builder.remove") }</button>
+			</form>
+		}
+	}
+}
+
+// timetableCellHidden carries the grid and the cell into a write, so the page reloads on the same grid.
+templ timetableCellHidden(data TimetableCellData) {
+	<input type="hidden" name="year_id" value={ data.Filter.YearID }/>
+	<input type="hidden" name="term_id" value={ data.Filter.TermID }/>
+	<input type="hidden" name="class_id" value={ data.Filter.ClassID }/>
+	<input type="hidden" name="grid_section_id" value={ data.Filter.SectionID }/>
+	<input type="hidden" name="section_id" value={ data.SectionID }/>
+	<input type="hidden" name="day" value={ data.Day }/>
+	<input type="hidden" name="period_id" value={ data.Period.ID }/>
+}
+
+// TimetableTeacherField is the teacher picker of a cell (GET /admin/timetable/builder/teachers on a
+// subject change): the teachers mapped to the class and subject, or, with none, "map a teacher first"
+// with a link to the teacher mapping page on this class and section.
+templ TimetableTeacherField(lang string, data TimetableCellData) {
+	if data.SubjectID != "" && len(data.Teachers) == 0 {
+		<p class="text-sm text-amber-200 break-words" data-testid="timetable-map-first">
+			{ i18n.T(lang, "admin.timetable.builder.mapFirst") }
+			<a href={ templ.SafeURL(TimetableMapTeacherURL(data.Filter.ClassID, data.SectionID)) } class="text-[#E6BE8A] underline">{ i18n.T(lang, "admin.timetable.builder.mapFirstLink") }</a>
+		</p>
+	} else {
+		<label for="timetable-cell-teacher-id" class={ labelClass }>{ i18n.T(lang, "admin.timetable.builder.field.teacher") }</label>
+		<select id="timetable-cell-teacher-id" name="teacher_id" required class={ academicInputClass }>
+			<option value="">{ i18n.T(lang, "admin.timetable.builder.choose") }</option>
+			for _, teacher := range data.Teachers {
+				<option value={ teacher.ID } selected?={ teacher.ID == data.TeacherID }>{ teacher.FullName() }</option>
+			}
+		</select>
+	}
+}

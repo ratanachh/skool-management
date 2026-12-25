@@ -239,6 +239,13 @@ definitions:
       student_user_id:
         type: string
     type: object
+  handler.ActiveTeachersResponse:
+    properties:
+      active_teachers:
+        items:
+          type: string
+        type: array
+    type: object
   handler.ApprovedLeaveItem:
     properties:
       end_date:
@@ -1100,6 +1107,59 @@ paths:
       security:
       - ServiceToken: []
       summary: '[Internal] Check a parent''s claim to be a student''s guardian'
+      tags:
+      - internal
+  /internal/staff/active-teachers:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Returns those of the 1 to 20 given IDs that are staff members of the token's school with the
+        TEACHER role and ACTIVE status. Another role, another status and an ID of another school are
+        answered like an unknown one. Only academic-service may call it. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Staff IDs
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.StaffExistsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.ActiveTeachersResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
+      summary: '[Internal] Check which staff IDs are active teachers of the school'
       tags:
       - internal
   /internal/staff/approved-leaves:

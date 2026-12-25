@@ -49,7 +49,7 @@ var (
 )
 
 // schoolAdminWritePaths are the endpoints the school admin pages write to.
-var schoolAdminWritePaths = []string{"/tenants/me", "/admissions", "/staff", "/auth/users", "/academic/classes", "/academic/sections", "/academic/years", "/academic/terms", "/academic/subjects", "/academic/timetable/periods", "/academic/curriculum/mappings", "/assets/upload"}
+var schoolAdminWritePaths = []string{"/tenants/me", "/admissions", "/staff", "/auth/users", "/academic/classes", "/academic/sections", "/academic/years", "/academic/terms", "/academic/subjects", "/academic/timetable/periods", "/academic/curriculum/mappings", "/academic/timetable/slots", "/assets/upload"}
 
 // isSchoolAdminPath reports whether path is one of the endpoints the school admin pages write to.
 func isSchoolAdminPath(path string) bool {

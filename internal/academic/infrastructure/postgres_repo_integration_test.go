@@ -37,6 +37,8 @@ import (
 type mockStaffDirectory struct {
 	exists func(schoolID string, staffID string) bool
 	err    error
+	// teachers says who is an active teacher; nil makes every existing staff member one.
+	teachers func(schoolID string, staffID string) bool
 	// byUser answers StaffByUser; nil knows no user. byUserErr fails it.
 	byUser    func(schoolID string, userID string) string
 	byUserErr error
@@ -55,6 +57,20 @@ func (d *mockStaffDirectory) StaffByUser(_ context.Context, schoolID string, use
 		return "", nil
 	}
 	return d.byUser(schoolID, userID), nil
+}
+
+func (d *mockStaffDirectory) ActiveTeachers(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	existing, err := d.ExistingStaff(ctx, schoolID, staffIDs)
+	if err != nil || d.teachers == nil {
+		return existing, err
+	}
+	var teachers []string
+	for _, id := range existing {
+		if d.teachers(schoolID, id) {
+			teachers = append(teachers, id)
+		}
+	}
+	return teachers, nil
 }
 
 func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, staffIDs []string) ([]string, error) {
@@ -202,6 +218,13 @@ type parentCreate struct {
 	fields   map[string]any
 	ids      map[string]string
 	optional []string
+	// messages replaces parentMessages for this create's fields that refuse differently.
+	messages map[string]string
+}
+
+// message is the refusal of field when it names no row of the school.
+func (c parentCreate) message(field string) string {
+	return cmp.Or(c.messages[field], parentMessages[field])
 }
 
 func (c parentCreate) body(school string) map[string]any {
@@ -240,7 +263,9 @@ func parentCreates() []parentCreate {
 		{name: "mapping", path: "/curriculum/mappings", role: "SCHOOL_ADMIN",
 			ids:      map[string]string{"class_id": "-class", "section_id": "-section", "subject_id": "-subject", "teacher_id": "-staff"},
 			fields:   map[string]any{},
-			optional: []string{"section_id", "teacher_id"}},
+			optional: []string{"section_id", "teacher_id"},
+			// A mapping names a teacher: a staff ID it cannot find is not an active teacher.
+			messages: map[string]string{"teacher_id": "teacher must be an active teacher of the school"}},
 		{name: "slot", path: "/timetable/slots", role: "SCHOOL_ADMIN",
 			fields: map[string]any{"day_of_week": "MONDAY", "room_number": "R1"},
 			ids: map[string]string{"academic_year_id": "-year", "academic_term_id": "-term", "class_id": "-class", "section_id": "-section",
@@ -284,7 +309,7 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 					body[field] = id
 					return body
 				}
-				unknown := refuse(t, with("00000000-0000-4000-8000-000000000000"), parentMessages[field])
+				unknown := refuse(t, with("00000000-0000-4000-8000-000000000000"), create.message(field))
 				for name, id := range map[string]string{
 					"another school's": "a" + suffix,
 					"upper case":       strings.ToUpper("a" + suffix),
@@ -295,7 +320,7 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 					"dots":             "..",
 					"slash":            "a/b",
 				} {
-					if got := refuse(t, with(id), parentMessages[field]); got != unknown {
+					if got := refuse(t, with(id), create.message(field)); got != unknown {
 						t.Errorf("%s id: %s, want the unknown id's %s", name, got, unknown)
 					}
 				}
@@ -305,7 +330,7 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 					body := create.body("b")
 					body[field], body["name"] = "b-user", "By user id"
 					if field == "teacher_id" {
-						refuse(t, body, parentMessages[field])
+						refuse(t, body, create.message(field))
 						return
 					}
 					if status, answer := s.post(t, "b", create.role, create.path, body); status != http.StatusOK && status != http.StatusCreated {
@@ -326,7 +351,7 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 					}
 					foreign := create.body("b")
 					foreign[field] = "a-user"
-					refuse(t, foreign, parentMessages[field])
+					refuse(t, foreign, create.message(field))
 				})
 			}
 			if slices.Contains(create.optional, field) {
@@ -338,7 +363,7 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 					delete(body, optional)
 				}
 				body[field] = "a" + suffix
-				refuse(t, body, parentMessages[field])
+				refuse(t, body, create.message(field))
 			})
 		}
 	}
@@ -493,7 +518,7 @@ func TestAcademicCreates_ParentRemovedOrMovedDuringCreate(t *testing.T) {
 				changes["moved to another parent"], messages["moved to another parent"] = moved.change, moved.message
 			}
 			for how, change := range changes {
-				message := cmp.Or(messages[how], parentMessages[field])
+				message := cmp.Or(messages[how], create.message(field))
 				n++
 				school := fmt.Sprintf("race%d", n)
 				t.Run(create.name+"/"+field+" "+how, func(t *testing.T) {
@@ -602,6 +627,11 @@ func TestAcademicCreates_EveryIDFieldIsCovered(t *testing.T) {
 		var fields []string
 		for _, field := range reflect.VisibleFields(reflect.TypeOf(input)) {
 			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			// The slot a booking replaces is no parent: TestAssignSlot_ReplacingKeepsTheOldLessonOnFailure
+			// proves it must be the school's own.
+			if name == "replaces_slot_id" {
+				continue
+			}
 			if strings.HasSuffix(name, "_id") || strings.HasSuffix(name, "_ids") {
 				fields = append(fields, name)
 			}
@@ -642,8 +672,8 @@ func TestAcademicCreates_MatchIDsExactly(t *testing.T) {
 					body[field] = id
 					rows, events := s.stored(t)
 					status, answer := s.post(t, "b", create.role, create.path, body)
-					if status != http.StatusBadRequest || !strings.Contains(answer, `"`+parentMessages[field]+`"`) {
-						t.Errorf("answer = %d %s, want 400 %q", status, answer, parentMessages[field])
+					if status != http.StatusBadRequest || !strings.Contains(answer, `"`+create.message(field)+`"`) {
+						t.Errorf("answer = %d %s, want 400 %q", status, answer, create.message(field))
 					}
 					if r, e := s.stored(t); r != rows || e != events {
 						t.Errorf("stored rows %d -> %d, events %d -> %d, want no change", rows, r, events, e)
@@ -1421,4 +1451,97 @@ func TestSubjectArchiveMigration(t *testing.T) {
 			t.Errorf("read after up again = %+v, %v", subject, err)
 		}
 	})
+}
+
+// Migration 000009 keys class_subject_mappings by school, class, section, subject and teacher. Up
+// removes the copies stored before the key (the oldest of each group stays) and keeps every mapping
+// that differs in any part, in any school; down drops the key and changes no row.
+func TestUniqueClassSubjectMappingMigration(t *testing.T) {
+	s := newParentStack(t)
+	ctx := context.Background()
+	m := s.migrator(t)
+	if err := m.Migrate(8); err != nil {
+		t.Fatalf("down to 8: %v", err)
+	}
+	for _, school := range []string{"a", "b"} {
+		s.addSchool(t, school)
+	}
+	// id, school, section ("" for the whole class), subject, teacher ("" for none), created minute.
+	for _, row := range [][]any{
+		{"a-keep", "a", "a-section", "a-subject", "a-staff", 1},
+		{"a-copy", "a", "a-section", "a-subject", "a-staff", 2},
+		{"a-copy2", "a", "a-section", "a-subject", "a-staff", 3},
+		{"a-whole", "a", "", "a-subject", "a-staff", 4},
+		{"a-whole-copy", "a", "", "a-subject", "a-staff", 5},
+		{"a-subject2", "a", "a-section", "a-subject2", "a-staff", 6},
+		{"a-other-teacher", "a", "a-section", "a-subject", "a-staff2", 7},
+		{"a-no-teacher", "a", "a-section", "a-subject", "", 8},
+		{"a-no-teacher-copy", "a", "a-section", "a-subject", "", 9},
+		{"b-keep", "b", "b-section", "b-subject", "a-staff", 1},
+	} {
+		s.exec(t, `INSERT INTO class_subject_mappings (id, school_id, class_id, section_id, subject_id, teacher_id, created_at)
+			VALUES ($1::text, $2::text, $2::text || '-class', NULLIF($3::text, ''), $4::text, NULLIF($5::text, ''),
+				TIMESTAMPTZ '2026-01-01' + make_interval(mins => $6::int))`,
+			row...)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	kept := `SELECT string_agg(id, ',' ORDER BY id) FROM class_subject_mappings`
+	if got, want := s.text(t, kept), "a-keep,a-no-teacher,a-other-teacher,a-subject2,a-whole,b-keep"; got != want {
+		t.Errorf("after up: %s, want %s", got, want)
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO class_subject_mappings (id, school_id, class_id, section_id, subject_id, teacher_id)
+		VALUES ('a-again', 'a', 'a-class', 'a-section', 'a-subject', 'a-staff')`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" || pgErr.ConstraintName != "uq_class_subject_mappings" {
+		t.Errorf("a copy after up = %v, want a uq_class_subject_mappings violation", err)
+	}
+	if err := m.Migrate(8); err != nil {
+		t.Fatalf("down to 8: %v", err)
+	}
+	if got, want := s.text(t, kept), "a-keep,a-no-teacher,a-other-teacher,a-subject2,a-whole,b-keep"; got != want {
+		t.Errorf("after down: %s, want %s", got, want)
+	}
+	s.exec(t, `INSERT INTO class_subject_mappings (id, school_id, class_id, section_id, subject_id, teacher_id)
+		VALUES ('a-again', 'a', 'a-class', 'a-section', 'a-subject', 'a-staff')`)
+}
+
+// A second identical mapping is refused with 409 and stores nothing, while the same mapping in another
+// school, for the whole class, or with another teacher is a new one.
+func TestClassSubjectMappings_DuplicateIsAConflict(t *testing.T) {
+	s := newParentStack(t)
+	for _, school := range []string{"a", "b"} {
+		s.addSchool(t, school)
+	}
+	mapping := func(school string, section string) map[string]any {
+		body := map[string]any{"class_id": school + "-class", "subject_id": school + "-subject", "teacher_id": school + "-staff"}
+		if section != "" {
+			body["section_id"] = section
+		}
+		return body
+	}
+	for _, tt := range []struct {
+		name   string
+		school string
+		body   map[string]any
+		status int
+	}{
+		{"first", "a", mapping("a", "a-section"), http.StatusCreated},
+		{"the same again", "a", mapping("a", "a-section"), http.StatusConflict},
+		{"for the whole class", "a", mapping("a", ""), http.StatusCreated},
+		{"for the whole class again", "a", mapping("a", ""), http.StatusConflict},
+		{"another school's same mapping", "b", mapping("b", "b-section"), http.StatusCreated},
+	} {
+		status, answer := s.post(t, tt.school, "SCHOOL_ADMIN", "/curriculum/mappings", tt.body)
+		if status != tt.status {
+			t.Errorf("%s: %d %s, want %d", tt.name, status, answer, tt.status)
+		}
+		if tt.status == http.StatusConflict && !strings.Contains(answer, "already mapped") {
+			t.Errorf("%s: answer %s does not say the teacher is already mapped", tt.name, answer)
+		}
+	}
+	if got := s.count(t, `SELECT count(*) FROM class_subject_mappings`); got != 3 {
+		t.Errorf("mappings stored = %d, want 3", got)
+	}
 }

@@ -1987,6 +1987,11 @@ definitions:
         $ref: '#/definitions/domain.DayOfWeek'
       period_id:
         type: string
+      replaces_slot_id:
+        description: |-
+          ReplacesSlotID, when set, names a slot of the school that this one replaces: the old slot is
+          removed and the new one booked in one transaction, so a refused booking keeps the old slot.
+        type: string
       room_number:
         type: string
       section_id:
@@ -3814,6 +3819,8 @@ paths:
       description: |-
         Map a subject and optional teacher to a class or section
         An archived subject is refused with 400 "subject is archived" and nothing is written.
+        The teacher must be an ACTIVE TEACHER of the school (else 400); 503 when that cannot be checked.
+        A second mapping of the same teacher to the same subject of the same class or section is 409.
       parameters:
       - description: Mapping payload
         in: body
@@ -5079,6 +5086,14 @@ paths:
         in: query
         name: section_id
         type: string
+      - description: Only this academic year's slots
+        in: query
+        name: academic_year_id
+        type: string
+      - description: Only this term's slots and the year's whole-year slots
+        in: query
+        name: academic_term_id
+        type: string
       produces:
       - application/json
       responses:
@@ -5388,6 +5403,8 @@ paths:
       - application/json
       description: |-
         Schedule a class period slot with automatic teacher and room conflict detection
+        With replaces_slot_id the named slot is removed and this one booked in one transaction: on any
+        refusal (a conflict, a missing slot) nothing changes and the old slot stays.
         An archived subject is refused with 400 "subject is archived" and nothing is written.
       parameters:
       - description: Slot assignment payload

@@ -168,6 +168,9 @@ func (r *PostgresAcademicRepository) CreateClassSubjectMapping(ctx context.Conte
 		mapping.ID, mapping.SchoolID, mapping.ClassID, mapping.SectionID,
 		mapping.SubjectID, mapping.TeacherID, mapping.IsElective, mapping.CreatedAt, mapping.UpdatedAt,
 	)
+	if name, ok := uniqueViolation(err); ok && name == "uq_class_subject_mappings" {
+		return domain.ErrDuplicateMapping
+	}
 	if err != nil {
 		return fmt.Errorf("failed to insert class subject mapping: %w", err)
 	}

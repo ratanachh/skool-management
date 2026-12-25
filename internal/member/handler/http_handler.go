@@ -122,6 +122,7 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/staff/by-user/:userId", onlyFrom(memberRecordCallers), h.GetStaffByUser)
 	router.Get("/staff/payroll-by-user/:userId", onlyFrom(payrollReaders), h.GetPayrollStaffByUser)
 	router.Post("/staff/exists", onlyFrom(memberRecordCallers), h.StaffExists)
+	router.Post("/staff/active-teachers", onlyFrom(teacherRoleReaders), h.ActiveTeachers)
 	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
 	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
 }
@@ -206,6 +207,48 @@ func (h *MemberHTTPHandler) StaffExists(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, StaffExistsResponse{Existing: existing})
+}
+
+// ActiveTeachersResponse is the allow-listed answer of the active-teachers lookup: only IDs.
+type ActiveTeachersResponse struct {
+	ActiveTeachers []string `json:"active_teachers"`
+}
+
+// ActiveTeachers answers which staff IDs are active teachers of the token's school.
+// @Summary      [Internal] Check which staff IDs are active teachers of the school
+// @Description  Returns those of the 1 to 20 given IDs that are staff members of the token's school with the
+// @Description  TEACHER role and ACTIVE status. Another role, another status and an ID of another school are
+// @Description  answered like an unknown one. Only academic-service may call it. Not routed by the API gateway.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        request body StaffExistsRequest true "Staff IDs"
+// @Success      200 {object} response.APIResponse{data=ActiveTeachersResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/active-teachers [post]
+func (h *MemberHTTPHandler) ActiveTeachers(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var req StaffExistsRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	teachers, err := h.svc.ActiveTeacherIDs(ctx, schoolID, req.StaffIDs)
+	if errors.Is(err, service.ErrStaffExistsIDs) {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, ActiveTeachersResponse{ActiveTeachers: teachers})
 }
 
 // VerifyGuardianClaimRequest is what a parent signing up gives to prove they are a student's guardian.
@@ -310,6 +353,10 @@ var memberRecordCallers = []string{
 // studentListCallers may list a school's students: the record callers, and billing-service, which
 // counts them for a per-student plan's usage and nothing else (ADR-007).
 var studentListCallers = append(slices.Clone(memberRecordCallers), "billing-service")
+
+// teacherRoleReaders may learn which staff are active teachers: only academic-service, which names a
+// teacher on a class-subject mapping.
+var teacherRoleReaders = []string{"academic-service"}
 
 // studentUserLinkReaders are the services that may resolve students to their linked users: only
 // notification-service, which pushes to those users.

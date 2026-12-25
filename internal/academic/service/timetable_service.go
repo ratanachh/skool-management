@@ -46,6 +46,9 @@ type AssignSlotDTO struct {
 	PeriodID       string           `json:"period_id"`
 	DayOfWeek      domain.DayOfWeek `json:"day_of_week"`
 	RoomNumber     string           `json:"room_number,omitempty"`
+	// ReplacesSlotID, when set, names a slot of the school that this one replaces: the old slot is
+	// removed and the new one booked in one transaction, so a refused booking keeps the old slot.
+	ReplacesSlotID string `json:"replaces_slot_id,omitempty"`
 }
 
 func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, actorID string, dto CreatePeriodDTO) (*domain.TimetablePeriod, error) {
@@ -316,8 +319,20 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, actor
 		}); err != nil {
 			return err
 		}
+		if dto.ReplacesSlotID != "" {
+			// The old slot goes first, inside this transaction: the booking below no longer clashes
+			// with it, and any refusal rolls the removal back.
+			if err := txRepo.DeleteSlot(ctx, schoolID, dto.ReplacesSlotID); err != nil {
+				return err
+			}
+			if err := s.publish(ctx, tx, domain.EventSlotDeleted, schoolID, domain.SlotChangedPayload{
+				SlotID: dto.ReplacesSlotID, SchoolID: schoolID, ActorUserID: actorID,
+			}); err != nil {
+				return err
+			}
+		}
 		// The conflict check reads only records the parent check has already accepted.
-		if err := checkSlotConflict(ctx, txRepo, slot, ""); err != nil {
+		if err := checkSlotConflict(ctx, txRepo, slot, dto.ReplacesSlotID); err != nil {
 			return err
 		}
 		if err := txRepo.CreateSlot(ctx, slot); err != nil {
@@ -364,7 +379,10 @@ func (s *AcademicService) DeleteSlot(ctx context.Context, schoolID string, actor
 // Schedule Aggregations & Grid Views
 // -------------------------------------------------------------
 
-func (s *AcademicService) GetClassTimetableGrid(ctx context.Context, schoolID string, classID string, sectionID string) (*domain.TimetableGrid, error) {
+// GetClassTimetableGrid is the week of classID (and sectionID, whose grid also holds the whole
+// class's lessons). With yearID it holds only that academic year's slots; with termID, that term's and
+// the year's whole-year slots (a whole-year lesson runs in every term).
+func (s *AcademicService) GetClassTimetableGrid(ctx context.Context, schoolID string, classID string, sectionID string, yearID string, termID string) (*domain.TimetableGrid, error) {
 	class, err := s.repo.GetClass(ctx, schoolID, classID)
 	if err != nil {
 		return nil, fmt.Errorf("class not found: %w", err)
@@ -403,6 +421,12 @@ func (s *AcademicService) GetClassTimetableGrid(ctx context.Context, schoolID st
 	}
 
 	for _, slot := range slots {
+		if yearID != "" && slot.AcademicYearID != yearID {
+			continue
+		}
+		if termID != "" && slot.AcademicTermID != "" && slot.AcademicTermID != termID {
+			continue
+		}
 		schedule[slot.DayOfWeek] = append(schedule[slot.DayOfWeek], slot)
 	}
 

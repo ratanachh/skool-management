@@ -194,7 +194,7 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 	})
 
 	// 1. Test Grid View
-	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, class.ID, sec.ID)
+	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, class.ID, sec.ID, "", "")
 	if err != nil {
 		t.Fatalf("GetClassTimetableGrid() failed: %v", err)
 	}

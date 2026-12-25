@@ -183,3 +183,33 @@ func cleanIDs(ids []string) []string {
 	}
 	return wanted
 }
+
+// ActiveTeacherIDs returns the IDs among ids (1 to MaxStaffExistsIDs) that are ACTIVE teachers of
+// schoolID, for services that may name only a teacher who can teach today (academic-service's
+// class-subject mappings). A staff member of another role or status, or of another school, is not
+// among them.
+func (s *MemberService) ActiveTeacherIDs(ctx context.Context, schoolID string, ids []string) ([]string, error) {
+	if len(ids) == 0 || len(ids) > MaxStaffExistsIDs {
+		return nil, ErrStaffExistsIDs
+	}
+	if schoolID == "" {
+		return []string{}, nil
+	}
+	teachers, err := s.repo.ListStaff(ctx, schoolID, "", "", string(domain.StaffRoleTeacher), string(domain.StaffStatusActive))
+	if err != nil {
+		return nil, fmt.Errorf("list active teachers: %w", err)
+	}
+	active := make(map[string]bool, len(teachers))
+	for _, teacher := range teachers {
+		if teacher.SchoolID == schoolID && teacher.Role == domain.StaffRoleTeacher && teacher.Status == domain.StaffStatusActive {
+			active[teacher.ID] = true
+		}
+	}
+	found := []string{}
+	for _, id := range ids {
+		if active[id] && !slices.Contains(found, id) {
+			found = append(found, id)
+		}
+	}
+	return found, nil
+}

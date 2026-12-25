@@ -40,5 +40,7 @@
   "admin.timetable.mappings.error.subjectArchived": "This subject is archived. Restore it on the academic setup page first.",
   "admin.timetable.mappings.error.teacherNotFound": "This teacher was not found. Reload the page.",
   "admin.timetable.mappings.error.staffUnavailable": "Staff records are unavailable right now. Try again in a moment.",
-  "admin.timetable.mappings.error.notFound": "This mapping was already removed. Reload the page."
+  "admin.timetable.mappings.error.notFound": "This mapping was already removed. Reload the page.",
+  "admin.timetable.mappings.error.teacherNotActive": "Only an active teacher of the school can be mapped.",
+  "admin.timetable.mappings.error.duplicate": "This teacher is already mapped to this subject for this class or section."
 }

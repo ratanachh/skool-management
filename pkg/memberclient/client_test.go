@@ -245,6 +245,44 @@ func TestExistingStaff_AnswerWithoutAListNamesNobody(t *testing.T) {
 	}
 }
 
+func TestActiveTeachers(t *testing.T) {
+	for name, tt := range map[string]struct {
+		status int
+		body   string
+		want   []string
+		fails  bool
+	}{
+		"found":     {status: http.StatusOK, body: `{"success":true,"data":{"active_teachers":["stf-1"]}}`, want: []string{"stf-1"}},
+		"none":      {status: http.StatusOK, body: `{"success":true,"data":{"active_teachers":[]}}`},
+		"refused":   {status: http.StatusForbidden, body: `{}`, fails: true},
+		"down":      {status: http.StatusInternalServerError, body: `{}`, fails: true},
+		"no data":   {status: http.StatusOK, body: `{"success":true}`, fails: true},
+		"no list":   {status: http.StatusOK, body: `{"success":true,"data":{}}`, fails: true},
+		"null list": {status: http.StatusOK, body: `{"success":true,"data":{"active_teachers":null}}`, fails: true},
+		"not ok":    {status: http.StatusOK, body: `{"success":false,"data":{"active_teachers":["stf-1"]}}`, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var request string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				request = r.Method + " " + r.URL.Path + " " + memberclienttest.TenantID(r) + " " + string(raw)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			got, err := memberclienttest.NewClient(srv.URL).ActiveTeachers(context.Background(), "school-1", []string{"stf-1", "stf-2"})
+			if (err != nil) != tt.fails || !slices.Equal(got, tt.want) {
+				t.Errorf("ActiveTeachers = %v, %v, want %v (error %v)", got, err, tt.want, tt.fails)
+			}
+			if want := `POST /staff/active-teachers school-1 {"staff_ids":["stf-1","stf-2"]}`; request != want {
+				t.Errorf("request = %s, want %s", request, want)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").ActiveTeachers(context.Background(), "", []string{"stf-1"}); err == nil {
+		t.Error("expected an error without a school")
+	}
+}
+
 func TestStaffByUser(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

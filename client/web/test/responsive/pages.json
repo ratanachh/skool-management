@@ -205,6 +205,7 @@
       "path": "/admin/timetable/periods"
     },
     { "name": "admin teacher mapping", "role": "school_admin", "path": "/admin/timetable/mappings" },
+    { "name": "admin timetable builder", "role": "school_admin", "path": "/admin/timetable/builder?class_id=cls-10&section_id=sec-10a" },
     {
       "name": "admin academic subjects",
       "role": "school_admin",

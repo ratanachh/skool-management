@@ -294,6 +294,8 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 // @Summary      Assign subject to class/section
 // @Description  Map a subject and optional teacher to a class or section
 // @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
+// @Description  The teacher must be an ACTIVE TEACHER of the school (else 400); 503 when that cannot be checked.
+// @Description  A second mapping of the same teacher to the same subject of the same class or section is 409.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
@@ -319,7 +321,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 
 	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
-		return response.FromError(c, createStatus(err), err)
+		return response.FromError(c, conflictStatus(err, createStatus(err)), err)
 	}
 	return response.Created(c, mapping)
 }
