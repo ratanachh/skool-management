@@ -40,5 +40,7 @@
   "admin.timetable.mappings.error.subjectArchived": "មុខវិជ្ជានេះត្រូវបានរក្សាទុកក្នុងបណ្ណសារ។ សូមស្តារវានៅលើទំព័ររៀបចំសិក្សាជាមុនសិន។",
   "admin.timetable.mappings.error.teacherNotFound": "រកមិនឃើញគ្រូនេះទេ។ សូមផ្ទុកទំព័រឡើងវិញ។",
   "admin.timetable.mappings.error.staffUnavailable": "កំណត់ត្រាបុគ្គលិកមិនអាចប្រើបានទេពេលនេះ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។",
-  "admin.timetable.mappings.error.notFound": "ការចាត់តាំងនេះត្រូវបានដកចេញរួចហើយ។ សូមផ្ទុកទំព័រឡើងវិញ។"
+  "admin.timetable.mappings.error.notFound": "ការចាត់តាំងនេះត្រូវបានដកចេញរួចហើយ។ សូមផ្ទុកទំព័រឡើងវិញ។",
+  "admin.timetable.mappings.error.teacherNotActive": "មានតែគ្រូសកម្មរបស់សាលាប៉ុណ្ណោះដែលអាចចាត់តាំងបាន។",
+  "admin.timetable.mappings.error.duplicate": "គ្រូនេះត្រូវបានចាត់តាំងឱ្យបង្រៀនមុខវិជ្ជានេះក្នុងថ្នាក់ ឬផ្នែកនេះរួចហើយ។"
 }

@@ -193,16 +193,18 @@ func (h *PageHandler) mappingWrite(c *fiber.Ctx, form string, resourceID string,
 // texts are the page's own, so a known message is shown whatever its status (the staff lookup answers
 // 503).
 var mappingMessages = map[string]string{
-	"class_id and subject_id are required":      "admin.timetable.mappings.error.required",
-	"class not found":                           "admin.timetable.mappings.error.classNotFound",
-	"section not found":                         "admin.timetable.mappings.error.sectionNotFound",
-	"section does not belong to this class":     "admin.timetable.mappings.error.sectionNotInClass",
-	"class is required when a section is given": "admin.timetable.mappings.invalid.class",
-	"subject not found":                         "admin.timetable.mappings.error.subjectNotFound",
-	"subject is archived":                       "admin.timetable.mappings.error.subjectArchived",
-	"staff member not found":                    "admin.timetable.mappings.error.teacherNotFound",
-	"staff records are temporarily unavailable": "admin.timetable.mappings.error.staffUnavailable",
-	"curriculum mapping not found":              "admin.timetable.mappings.error.notFound",
+	"class_id and subject_id are required":            "admin.timetable.mappings.error.required",
+	"class not found":                                 "admin.timetable.mappings.error.classNotFound",
+	"section not found":                               "admin.timetable.mappings.error.sectionNotFound",
+	"section does not belong to this class":           "admin.timetable.mappings.error.sectionNotInClass",
+	"class is required when a section is given":       "admin.timetable.mappings.invalid.class",
+	"subject not found":                               "admin.timetable.mappings.error.subjectNotFound",
+	"subject is archived":                             "admin.timetable.mappings.error.subjectArchived",
+	"staff member not found":                          "admin.timetable.mappings.error.teacherNotFound",
+	"teacher must be an active teacher of the school": "admin.timetable.mappings.error.teacherNotActive",
+	"this teacher is already mapped to that subject of the class or section": "admin.timetable.mappings.error.duplicate",
+	"staff records are temporarily unavailable":                              "admin.timetable.mappings.error.staffUnavailable",
+	"curriculum mapping not found":                                           "admin.timetable.mappings.error.notFound",
 }
 
 // mappingSaveError is the message of a failed write: the en/km text of a known refusal, the backend's
