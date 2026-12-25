@@ -287,7 +287,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Map a subject and optional teacher to a class or section\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
+                "description": "Map a subject and optional teacher to a class or section\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.\nThe teacher must be an ACTIVE TEACHER of the school (else 400); 503 when that cannot be checked.\nA second mapping of the same teacher to the same subject of the same class or section is 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2253,6 +2253,18 @@
                         "description": "Section ID",
                         "name": "section_id",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only this academic year's slots",
+                        "name": "academic_year_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only this term's slots and the year's whole-year slots",
+                        "name": "academic_term_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2741,7 +2753,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Schedule a class period slot with automatic teacher and room conflict detection\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
+                "description": "Schedule a class period slot with automatic teacher and room conflict detection\nWith replaces_slot_id the named slot is removed and this one booked in one transaction: on any\nrefusal (a conflict, a missing slot) nothing changes and the old slot stays.\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21736,6 +21748,10 @@
                     "$ref": "#/definitions/domain.DayOfWeek"
                 },
                 "period_id": {
+                    "type": "string"
+                },
+                "replaces_slot_id": {
+                    "description": "ReplacesSlotID, when set, names a slot of the school that this one replaces: the old slot is\nremoved and the new one booked in one transaction, so a refused booking keeps the old slot.",
                     "type": "string"
                 },
                 "room_number": {
